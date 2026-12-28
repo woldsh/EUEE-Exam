@@ -180,6 +180,7 @@ export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { 
         ))}
       </nav>
       <article className="practice-question-card">
+        <p className="practice-question-caption">{subjectName}</p>
         <div className="practice-question-meta"><span>{question.difficulty}</span>{question.questionNumber ? <span>Paper question {question.questionNumber}</span> : null}</div>
         <div className="practice-question-text"><MathContent content={question.questionText} /></div>
         {question.imageUrl ? <Image className="practice-question-image" src={question.imageUrl} alt="Question illustration" width={1200} height={800} unoptimized /> : null}
