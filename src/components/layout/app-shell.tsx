@@ -8,7 +8,7 @@ const navigation = [
   { label: "Home", href: "/", icon: "⌂" },
   { label: "Subjects", href: "/subjects", icon: "▦" },
   { label: "Exams", href: "/exams", icon: "▤" },
-  { label: "Practice", href: null, icon: "✎" },
+  { label: "Practice", href: "/practice", icon: "✎" },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {

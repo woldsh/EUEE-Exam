@@ -28,6 +28,12 @@ Set `TELEGRAM_ADMIN_IDS` to one or more comma-separated Telegram IDs in `.env.lo
 
 Apply the admin account controls migration with `npx supabase db push --remote`. The dashboard lists the latest signed-in students, allows student accounts to be suspended/reactivated, and imports up to 500 questions from a JSON file (maximum 2 MB). Download the JSON template from the dashboard. Each question needs an existing `subject_slug`; optional `exam_id` and `topic_id` values are database UUIDs. Suspended accounts are denied sign-in and private-data access by RLS.
 
+## Question practice
+
+The Practice section lets students choose a subject and start a randomized set of 10, 20, or 50 questions. The selected question set and each answer are stored in the student's practice attempt; explanations and correct answers are returned only after an answer is submitted. Question and explanation text support inline or display math delimited with `$...$`, `$$...$$`, `\(...\)`, or `\[...\]`, as well as HTTPS question images.
+
+Apply the practice schema migration with `npx supabase db push --remote` after linking to the Supabase project. It adds a subject association to practice attempts and a stable question order for saved sessions. The question practice API and UI are separate from the admin JSON importer; questions must already exist in the database.
+
 ## Quality commands
 
 - `npm run lint`

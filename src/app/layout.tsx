@@ -4,6 +4,7 @@ import { Geist } from "next/font/google";
 import { TelegramAuthProvider } from "@/components/auth/telegram-auth-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { ThemeProvider } from "@/components/providers/theme-provider";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });

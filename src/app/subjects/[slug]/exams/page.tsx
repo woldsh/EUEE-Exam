@@ -57,7 +57,7 @@ async function SubjectExamsContent({ params }: { params: Promise<{ slug: string 
 
   return (
     <div className="page-wrap">
-      <div className="page-intro"><p className="eyebrow">SUBJECT</p><h1>{subject.name} exams</h1><p className="welcome-copy">Choose an available exam paper for this subject.</p><Link className="text-link" href="/subjects">← All subjects</Link></div>
+      <div className="page-intro"><p className="eyebrow">SUBJECT</p><h1>{subject.name} exams</h1><p className="welcome-copy">Choose an available exam paper for this subject.</p><Link className="text-link" href={`/subjects/${subject.slug}/practice`}>Practice {subject.name} questions ↗</Link><br /><Link className="text-link" href="/subjects">← All subjects</Link></div>
       {exams.length ? (
         <div className="catalog-grid catalog-grid-wide">{exams.map((exam) => <article className="catalog-card exam-card" key={exam.id}><span className="catalog-icon">▤</span><span className="catalog-card-copy"><strong>{exam.name}</strong><small>{[exam.month ? monthName(exam.month) : null, exam.year].filter(Boolean).join(" · ")}{exam.description ? ` · ${exam.description}` : ""}</small></span></article>)}</div>
       ) : (
