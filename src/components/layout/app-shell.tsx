@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AdminNavLinks } from "@/components/admin/admin-nav-links";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { UserMenu } from "@/components/auth/user-menu";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -27,6 +28,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span key={item.label} className="nav-link nav-disabled" aria-disabled="true" title="Coming soon">{item.label}</span>
               )
             ))}
+            <AdminNavLinks variant="desktop" />
           </nav>
           <div className="header-actions">
             <UserMenu />
@@ -47,6 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           )
         ))}
+        <AdminNavLinks variant="mobile" />
       </nav>
     </div>
   );

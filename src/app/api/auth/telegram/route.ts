@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isTelegramAdmin } from "@/lib/auth/require-admin";
 import { validateTelegramInitData } from "@/lib/auth/telegram-init-data";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -36,10 +37,13 @@ export async function POST(request: Request) {
 
     const { data: existingProfile, error: profileLookupError } = await admin
       .from("users")
-      .select("id")
+      .select("id, is_suspended")
       .eq("telegram_id", telegramUser.telegramId)
       .maybeSingle();
     if (profileLookupError) throw profileLookupError;
+    if (existingProfile?.is_suspended) {
+      return NextResponse.json({ error: "This account is suspended." }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
 
     let authUserId = existingProfile?.id;
     if (!authUserId) {
@@ -85,7 +89,7 @@ export async function POST(request: Request) {
     if (verifyError) throw verifyError;
 
     return NextResponse.json(
-      { user: { id: profile.id, displayName: profile.display_name ?? displayName, username: profile.username } },
+      { user: { id: profile.id, displayName: profile.display_name ?? displayName, username: profile.username, isAdmin: isTelegramAdmin(telegramUser.telegramId) } },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch {

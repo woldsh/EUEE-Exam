@@ -11,8 +11,8 @@ export type Database = {
   public: {
     Tables: {
       users: Table<
-        { id: string; telegram_id: string; display_name: string | null; username: string | null; locale: string | null; created_at: string; updated_at: string },
-        { id: string; telegram_id: string; display_name?: string | null; username?: string | null; locale?: string | null; created_at?: string; updated_at?: string }
+        { id: string; telegram_id: string; display_name: string | null; username: string | null; locale: string | null; is_suspended: boolean; created_at: string; updated_at: string },
+        { id: string; telegram_id: string; display_name?: string | null; username?: string | null; locale?: string | null; is_suspended?: boolean; created_at?: string; updated_at?: string }
       >;
       subjects: Table<
         { id: string; name: string; slug: string; description: string | null; created_at: string; updated_at: string },
@@ -54,4 +54,5 @@ export type TelegramSessionUser = {
   id: string;
   displayName: string;
   username: string | null;
+  isAdmin: boolean;
 };

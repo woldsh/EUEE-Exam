@@ -16,6 +16,18 @@ Telegram `initData` is checked on the server. A server-only Supabase secret key 
 
 Apply schema changes with `npx supabase db push --remote` after linking the CLI to the project. SQL migrations and development seed configuration live in `supabase/`.
 
+## Admin dashboard
+
+After signing in to the Mini App once, read the Telegram numeric ID for your account from `public.users` in the Supabase SQL editor:
+
+```sql
+select telegram_id, display_name from public.users order by created_at desc;
+```
+
+Set `TELEGRAM_ADMIN_IDS` to one or more comma-separated Telegram IDs in `.env.local` and in Vercel, then restart locally or redeploy. The `/admin` link appears only for those IDs. Admin APIs verify the Supabase session and Telegram ID server-side.
+
+Apply the admin account controls migration with `npx supabase db push --remote`. The dashboard lists the latest signed-in students, allows student accounts to be suspended/reactivated, and imports up to 500 questions from a JSON file (maximum 2 MB). Download the JSON template from the dashboard. Each question needs an existing `subject_slug`; optional `exam_id` and `topic_id` values are database UUIDs. Suspended accounts are denied sign-in and private-data access by RLS.
+
 ## Quality commands
 
 - `npm run lint`
