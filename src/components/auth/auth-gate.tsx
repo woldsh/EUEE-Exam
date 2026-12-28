@@ -1,0 +1,34 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { useTelegramAuth } from "@/components/auth/telegram-auth-provider";
+import { ErrorState, LoadingState } from "@/components/ui/states";
+
+export function AuthGate({ children }: { children: ReactNode }) {
+  const auth = useTelegramAuth();
+
+  if (auth.status === "loading") {
+    return <div className="page-wrap"><LoadingState label="Checking your Telegram sign-in…" /></div>;
+  }
+
+  if (auth.status === "error") {
+    return (
+      <div className="page-wrap auth-message">
+        <ErrorState message={auth.error} />
+        <button className="retry-button" type="button" onClick={auth.retry}>Try again</button>
+      </div>
+    );
+  }
+
+  if (auth.status === "unauthenticated") {
+    return (
+      <div className="page-wrap auth-message">
+        <p className="eyebrow">TELEGRAM MINI APP</p>
+        <h1 className="auth-title">Open EUEE Prep in Telegram</h1>
+        <p className="welcome-copy">Your study space uses your verified Telegram account. Open this Mini App from the EUEE Prep bot to continue.</p>
+      </div>
+    );
+  }
+
+  return children;
+}

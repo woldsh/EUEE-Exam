@@ -1,0 +1,23 @@
+# EUEE Prep
+
+Foundation for an Ethiopian University Entrance Examination preparation app, built with Next.js App Router, TypeScript, Tailwind CSS, and Supabase.
+
+## Local setup
+
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env.local` and fill in the Supabase keys, `TELEGRAM_BOT_TOKEN`, `NEXT_PUBLIC_APP_URL`, and a random `TELEGRAM_WEBHOOK_SECRET`.
+3. Deploy to an HTTPS URL on Vercel. Telegram Mini Apps need a public HTTPS address.
+4. Run `npm run telegram:webhook:set` to register the `/start` webhook and set the bot's menu button to open the subject catalog.
+5. Open your bot in Telegram and send `/start`. Tap **Start Preparing** to open the Mini App.
+
+For local web development, run `npm run dev` and open `http://localhost:3000` in a browser. Telegram cannot open that private address as a Mini App; use your deployed Vercel HTTPS URL for an end-to-end Telegram login test. Keep the bot token server-only.
+
+Telegram `initData` is checked on the server. A server-only Supabase secret key provisions the matching Auth user and profile, then exchanges a generated email token for a Supabase session. No email is sent. Never expose `SUPABASE_SECRET_KEY`, the legacy `SUPABASE_SERVICE_ROLE_KEY`, or `TELEGRAM_BOT_TOKEN` through a `NEXT_PUBLIC_` variable.
+
+Apply schema changes with `npx supabase db push --remote` after linking the CLI to the project. SQL migrations and development seed configuration live in `supabase/`.
+
+## Quality commands
+
+- `npm run lint`
+- `npm run typecheck`
+- `npm run build`

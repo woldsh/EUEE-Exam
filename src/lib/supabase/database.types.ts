@@ -1,0 +1,57 @@
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+
+type Table<Row, Insert, Update = Partial<Row>> = {
+  Row: Row;
+  Insert: Insert;
+  Update: Update;
+  Relationships: [];
+};
+
+export type Database = {
+  public: {
+    Tables: {
+      users: Table<
+        { id: string; telegram_id: string; display_name: string | null; username: string | null; locale: string | null; created_at: string; updated_at: string },
+        { id: string; telegram_id: string; display_name?: string | null; username?: string | null; locale?: string | null; created_at?: string; updated_at?: string }
+      >;
+      subjects: Table<
+        { id: string; name: string; slug: string; description: string | null; created_at: string; updated_at: string },
+        { id?: string; name: string; slug: string; description?: string | null; created_at?: string; updated_at?: string }
+      >;
+      exams: Table<
+        { id: string; name: string; year: number; month: number | null; description: string | null; created_at: string; updated_at: string },
+        { id?: string; name: string; year: number; month?: number | null; description?: string | null; created_at?: string; updated_at?: string }
+      >;
+      topics: Table<
+        { id: string; subject_id: string; name: string; slug: string; description: string | null; created_at: string; updated_at: string },
+        { id?: string; subject_id: string; name: string; slug: string; description?: string | null; created_at?: string; updated_at?: string }
+      >;
+      questions: Table<
+        { id: string; subject_id: string; exam_id: string | null; topic_id: string | null; question_text: string; option_a: string; option_b: string; option_c: string; option_d: string; correct_answer: "A" | "B" | "C" | "D"; explanation: string | null; image_url: string | null; difficulty: "easy" | "medium" | "hard"; source: string | null; question_number: number | null; created_at: string; updated_at: string },
+        { id?: string; subject_id: string; exam_id?: string | null; topic_id?: string | null; question_text: string; option_a: string; option_b: string; option_c: string; option_d: string; correct_answer: "A" | "B" | "C" | "D"; explanation?: string | null; image_url?: string | null; difficulty?: "easy" | "medium" | "hard"; source?: string | null; question_number?: number | null; created_at?: string; updated_at?: string }
+      >;
+      exam_attempts: Table<
+        { id: string; user_id: string; exam_id: string | null; attempt_type: "practice" | "mock"; status: "in_progress" | "completed" | "abandoned"; total_questions: number; score: number | null; started_at: string; completed_at: string | null; created_at: string; updated_at: string },
+        { id?: string; user_id: string; exam_id?: string | null; attempt_type: "practice" | "mock"; status?: "in_progress" | "completed" | "abandoned"; total_questions: number; score?: number | null; started_at?: string; completed_at?: string | null; created_at?: string; updated_at?: string }
+      >;
+      attempt_answers: Table<
+        { id: string; attempt_id: string; user_id: string; question_id: string; selected_answer: "A" | "B" | "C" | "D" | null; is_correct: boolean | null; answered_at: string | null; created_at: string; updated_at: string },
+        { id?: string; attempt_id: string; user_id: string; question_id: string; selected_answer?: "A" | "B" | "C" | "D" | null; is_correct?: boolean | null; answered_at?: string | null; created_at?: string; updated_at?: string }
+      >;
+      bookmarks: Table<
+        { id: string; user_id: string; question_id: string; created_at: string },
+        { id?: string; user_id: string; question_id: string; created_at?: string }
+      >;
+    };
+    Views: { [_ in never]: never };
+    Functions: { [_ in never]: never };
+    Enums: { [_ in never]: never };
+    CompositeTypes: { [_ in never]: never };
+  };
+};
+
+export type TelegramSessionUser = {
+  id: string;
+  displayName: string;
+  username: string | null;
+};
