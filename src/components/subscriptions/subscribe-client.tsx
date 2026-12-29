@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
@@ -9,6 +10,8 @@ import {
   type SubscriptionPlan,
 } from "@/lib/subscriptions";
 import type { UserAccessStatus } from "@/lib/subscriptions-server";
+
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 
 export function SubscribeClient({
   courseSlug,
@@ -23,6 +26,8 @@ export function SubscribeClient({
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("telebirr");
   const [transactionRef, setTransactionRef] = useState("");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ type: "ok" | "error"; text: string } | null>(null);
@@ -55,6 +60,34 @@ export function SubscribeClient({
     };
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
+    };
+  }, [receiptPreviewUrl]);
+
+  function handleSelectReceipt(file: File | undefined) {
+    setNotice(null);
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setNotice({ type: "error", text: "Please select an image file (JPG, PNG, or WebP)." });
+      return;
+    }
+    if (file.size > MAX_RECEIPT_BYTES) {
+      setNotice({ type: "error", text: "Receipt screenshot must be 5 MB or smaller." });
+      return;
+    }
+    if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
+    setReceiptFile(file);
+    setReceiptPreviewUrl(URL.createObjectURL(file));
+  }
+
+  function clearReceipt() {
+    if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
+    setReceiptFile(null);
+    setReceiptPreviewUrl(null);
+  }
+
   async function copyText(text: string, key: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -71,38 +104,43 @@ export function SubscribeClient({
     setNotice(null);
 
     const ref = transactionRef.trim();
-    if (ref.length < 3) {
-      setNotice({ type: "error", text: "Enter the transaction reference from your receipt." });
+    if (!receiptFile && ref.length < 3) {
+      setNotice({
+        type: "error",
+        text: "Please upload your payment receipt screenshot or enter your transaction reference.",
+      });
       return;
     }
 
     setSubmitting(true);
     try {
+      const formData = new FormData();
+      formData.append("planCode", selectedPlan.code);
+      formData.append("paymentMethod", paymentMethod);
+      if (ref) formData.append("transactionReference", ref);
+      if (courseSlug) formData.append("subjectSlug", courseSlug);
+      if (receiptFile) formData.append("receipt", receiptFile);
+
       const response = await fetch("/api/subscriptions", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          planCode: selectedPlan.code,
-          paymentMethod,
-          transactionReference: ref,
-          subjectSlug: courseSlug,
-        }),
+        body: formData,
       });
       const body = (await response.json()) as { message?: string; error?: string };
       if (!response.ok) {
-        throw new Error(body.error ?? "Could not submit your payment reference.");
+        throw new Error(body.error ?? "Could not submit your payment receipt.");
       }
       setNotice({
         type: "ok",
-        text: body.message ?? "Payment reference submitted! Access activates after admin verification.",
+        text: body.message ?? "Receipt sent to admin on Telegram! Access activates after approval.",
       });
       setTransactionRef("");
+      clearReceipt();
       setSelectedPlan(null);
       await refreshAccess();
     } catch (caught) {
       setNotice({
         type: "error",
-        text: caught instanceof Error ? caught.message : "Could not submit your payment reference.",
+        text: caught instanceof Error ? caught.message : "Could not submit your payment receipt.",
       });
     } finally {
       setSubmitting(false);
@@ -236,7 +274,7 @@ export function SubscribeClient({
         <form className="sub-payment-card" onSubmit={(event) => void handleSubmitPayment(event)}>
           <div className="sub-pay-intro">
             <h2>Payment instructions</h2>
-            <p>Send the exact amount below, then enter your transaction reference.</p>
+            <p>Send the exact amount below, then upload your receipt screenshot (sent directly to admin on Telegram — not stored in the database).</p>
           </div>
 
           <div className="sub-pay-amount-box">
@@ -297,28 +335,80 @@ export function SubscribeClient({
             <small>Telebirr: <code>251 921843172</code> · CBE: <code>1000279474493</code> · Name: <strong>esayas</strong></small>
           </div>
 
+          {/* Receipt Screenshot Upload — forwarded directly to Telegram Bot, NOT saved to DB */}
+          <div className="sub-receipt-section">
+            <span className="sub-field-label">
+              Receipt screenshot image <small className="sub-label-hint">(recommended)</small>
+            </span>
+
+            {receiptPreviewUrl && receiptFile ? (
+              <div className="sub-receipt-preview">
+                <Image
+                  src={receiptPreviewUrl}
+                  alt="Selected payment receipt screenshot"
+                  width={600}
+                  height={600}
+                  unoptimized
+                  className="sub-receipt-img"
+                />
+                <div className="sub-receipt-meta">
+                  <span>{receiptFile.name}</span>
+                  <button type="button" className="sub-receipt-remove" onClick={clearReceipt}>
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <label className="sub-receipt-picker">
+                <span className="sub-receipt-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="3" />
+                    <circle cx="9" cy="9" r="2" />
+                    <path d="m21 15-5-5L5 21" />
+                  </svg>
+                </span>
+                <span className="sub-receipt-picker-copy">
+                  <strong>Tap to attach receipt screenshot</strong>
+                  <small>JPG, PNG or WebP · Max 5 MB · Sent directly to admin bot</small>
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    handleSelectReceipt(event.target.files?.[0]);
+                    event.currentTarget.value = "";
+                  }}
+                />
+              </label>
+            )}
+          </div>
+
           <label className="sub-ref-field">
             <span>
-              Transaction reference <strong className="sub-required">*</strong>
+              Transaction reference {receiptFile ? <small className="sub-label-hint">(optional)</small> : <strong className="sub-required">*</strong>}
             </span>
             <input
               type="text"
-              required
-              minLength={3}
               maxLength={100}
               placeholder="Enter the reference from your receipt"
               value={transactionRef}
               onChange={(event) => setTransactionRef(event.target.value)}
             />
-            <small>We use this reference to verify your payment.</small>
+            <small>We use your receipt screenshot or reference to verify your payment.</small>
           </label>
 
           <button type="submit" className="exam-start-btn" disabled={submitting}>
-            {submitting ? "Submitting reference…" : "Submit Payment Reference →"}
+            {submitting
+              ? receiptFile
+                ? "Sending screenshot to admin…"
+                : "Submitting reference…"
+              : receiptFile
+                ? "Send Receipt to Admin →"
+                : "Submit Payment Reference →"}
           </button>
 
           <p className="sub-footnote">
-            Payments are verified before access is activated. Keep your transaction reference until your subscription is approved.
+            Your screenshot is sent directly to the admin Telegram bot for fast approval and is not saved in the database.
           </p>
         </form>
       )}
