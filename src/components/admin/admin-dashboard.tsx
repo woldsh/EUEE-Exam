@@ -206,26 +206,6 @@ export function AdminDashboard() {
     }
   }
 
-  async function handleManualGrant(user: AdminUser, planId: "monthly" | "quarterly" | "yearly") {
-    setBusyUserId(user.id);
-    setSubNotice(null);
-    try {
-      const response = await fetch("/api/admin/subscriptions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.id, planId }),
-      });
-      const body = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Could not grant access.");
-      setSubNotice(`Granted ${planId} full access to ${user.display_name || "student"}.`);
-      await loadSubscriptions();
-    } catch (caught) {
-      setSubNotice(caught instanceof Error ? caught.message : "Could not grant access.");
-    } finally {
-      setBusyUserId(null);
-    }
-  }
-
   async function handleCreateCourse(event: React.FormEvent) {
     event.preventDefault();
     setCourseNotice(null);
@@ -1099,25 +1079,14 @@ export function AdminDashboard() {
                       </span>
                     </td>
                     <td>
-                      <div className="admin-row-actions">
-                        <button
-                          className="admin-action admin-action-approve"
-                          type="button"
-                          disabled={busyUserId === user.id}
-                          onClick={() => void handleManualGrant(user, "monthly")}
-                          title="Grant 30 days full access"
-                        >
-                          +1m
-                        </button>
-                        <button
-                          className="admin-action"
-                          type="button"
-                          disabled={busyUserId === user.id}
-                          onClick={() => void setSuspended(user)}
-                        >
-                          {busyUserId === user.id ? "Saving…" : user.is_suspended ? "Reactivate" : "Suspend"}
-                        </button>
-                      </div>
+                      <button
+                        className="admin-action"
+                        type="button"
+                        disabled={busyUserId === user.id}
+                        onClick={() => void setSuspended(user)}
+                      >
+                        {busyUserId === user.id ? "Saving…" : user.is_suspended ? "Reactivate" : "Suspend"}
+                      </button>
                     </td>
                   </tr>
                 ))}
