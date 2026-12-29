@@ -126,7 +126,7 @@ export function StreamCatalog({ courses }: { courses: StreamCourseItem[] }) {
           <p className="ref-section-label">Matching courses</p>
           <div className="ref-course-list">
             {matchingCourses.map((course) => (
-              <Link className="ref-course-row" href={`/subjects/${course.slug}/practice`} key={course.id}>
+              <Link className="ref-course-row" href={`/subjects/${course.slug}`} key={course.id}>
                 <span className="ref-course-row-copy">
                   <strong>{course.name}</strong>
                   <small>

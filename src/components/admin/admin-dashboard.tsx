@@ -822,7 +822,7 @@ export function AdminDashboard() {
                     <td>{course.questionCount}</td>
                     <td>
                       <div className="admin-row-actions">
-                        <Link className="admin-action" href={`/subjects/${course.slug}/practice`}>
+                        <Link className="admin-action" href={`/subjects/${course.slug}`}>
                           Open
                         </Link>
                         <button

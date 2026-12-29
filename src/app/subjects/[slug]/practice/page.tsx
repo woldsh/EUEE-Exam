@@ -51,8 +51,10 @@ async function SubjectPracticeContent({ params, searchParams }: Props) {
   if (unavailable) return <div className="page-wrap"><ErrorState message="Practice is temporarily unavailable. Please try again shortly." /></div>;
   if (!subject) notFound();
 
-  const backHref = streamDef ? `/streams/${streamDef.slug}` : "/subjects";
-  const backLabel = streamDef ? `← Back to ${streamDef.name}` : "← Back to streams";
+  const backHref = streamDef
+    ? `/subjects/${subject.slug}?stream=${streamDef.slug}`
+    : `/subjects/${subject.slug}`;
+  const backLabel = `← Back to ${subject.name}`;
 
   if (!questionTotal) {
     return (
@@ -84,12 +86,12 @@ function PracticeHeader({
 }) {
   return (
     <div className="page-intro">
-      <p className="eyebrow">COURSE PRACTICE</p>
+      <p className="eyebrow">MODEL EXAM</p>
       <h1>{subjectName}</h1>
-      <p className="welcome-copy">Work through randomized questions and learn from each answer.</p>
+      <p className="welcome-copy">Work through randomized model exam questions and learn from each answer.</p>
       <div className="practice-header-links">
         <Link className="text-link" href={backHref}>{backLabel}</Link>
-        <Link className="text-link" href={`/subjects/${subjectSlug}/exams`}>Past exams ↗</Link>
+        <Link className="text-link" href={`/subjects/${subjectSlug}/exams`}>EUEE by year ↗</Link>
       </div>
     </div>
   );

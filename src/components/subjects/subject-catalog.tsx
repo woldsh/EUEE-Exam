@@ -99,8 +99,8 @@ export function SubjectCatalog({
             const visual = getCourseVisual(subject.slug);
             const qCount = subject.questionCount ?? 0;
             const href = streamSlug
-              ? `/subjects/${subject.slug}/practice?stream=${streamSlug}`
-              : `/subjects/${subject.slug}/practice`;
+              ? `/subjects/${subject.slug}?stream=${streamSlug}`
+              : `/subjects/${subject.slug}`;
             return (
               <Link className={`ref-photo-card ref-course-card ${visual.className}`} href={href} key={subject.id}>
                 <span className="ref-course-glyph" aria-hidden="true">{visual.icon}</span>
