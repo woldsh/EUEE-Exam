@@ -1,5 +1,7 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
+export type AcademicStream = "natural-science" | "social-science" | "both";
+
 type Table<Row, Insert, Update = Partial<Row>> = {
   Row: Row;
   Insert: Insert;
@@ -15,8 +17,8 @@ export type Database = {
         { id: string; telegram_id: string; display_name?: string | null; username?: string | null; locale?: string | null; is_suspended?: boolean; created_at?: string; updated_at?: string }
       >;
       subjects: Table<
-        { id: string; name: string; slug: string; description: string | null; created_at: string; updated_at: string },
-        { id?: string; name: string; slug: string; description?: string | null; created_at?: string; updated_at?: string }
+        { id: string; name: string; slug: string; description: string | null; stream: AcademicStream; created_at: string; updated_at: string },
+        { id?: string; name: string; slug: string; description?: string | null; stream?: AcademicStream; created_at?: string; updated_at?: string }
       >;
       exams: Table<
         { id: string; name: string; year: number; month: number | null; description: string | null; created_at: string; updated_at: string },

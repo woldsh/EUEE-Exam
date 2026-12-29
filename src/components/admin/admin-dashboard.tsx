@@ -1,7 +1,12 @@
 "use client";
 
+import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { MathContent } from "@/components/practice/math-content";
 import { ErrorState, LoadingState } from "@/components/ui/states";
+import { getStreamLabel, slugifyCourseName, STREAM_OPTIONS } from "@/lib/streams";
+import type { AcademicStream } from "@/lib/supabase/database.types";
 
 type AdminUser = {
   id: string;
@@ -11,31 +16,123 @@ type AdminUser = {
   is_suspended: boolean;
   created_at: string;
 };
-type Subject = { id: string; name: string; slug: string };
+type Subject = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  stream: AcademicStream;
+  questionCount: number;
+};
 type Exam = { id: string; name: string; year: number; month: number | null };
-type DashboardData = { users: AdminUser[]; totalUsers: number; subjects: Subject[]; exams: Exam[]; totalQuestions: number };
+type DashboardData = {
+  users: AdminUser[];
+  totalUsers: number;
+  subjects: Subject[];
+  exams: Exam[];
+  totalQuestions: number;
+  streamColumnReady?: boolean;
+};
+type PreviewQuestion = {
+  subjectSlug: string | null;
+  examId: string | null;
+  questionText: string;
+  options: { A: string; B: string; C: string; D: string };
+  imageUrl: string | null;
+  questionNumber: number | null;
+  correctAnswer: "A" | "B" | "C" | "D";
+};
+type ImportPreview = {
+  rawQuestions: unknown[];
+  questions: PreviewQuestion[];
+  saved: boolean;
+  savedSlug: string | null;
+};
+type ImportTargetMode = "existing" | "new" | "from_json";
 
-const template = JSON.stringify({
-  questions: [
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseQuestionPreview(payload: unknown): { rawQuestions: unknown[]; questions: PreviewQuestion[] } {
+  const rawQuestions = Array.isArray(payload) ? payload : isRecord(payload) ? payload.questions : null;
+  if (!Array.isArray(rawQuestions) || rawQuestions.length === 0 || rawQuestions.length > 500) {
+    throw new Error('Provide between 1 and 500 questions as an array or { "questions": [...] }.');
+  }
+
+  const questions: PreviewQuestion[] = rawQuestions.map((value, index) => {
+    if (!isRecord(value)) throw new Error(`Question ${index + 1} must be an object.`);
+    const options = value.options;
+    if (!isRecord(options)) throw new Error(`Question ${index + 1} needs options A, B, C, and D.`);
+    const questionText = value.question_text;
+    if (typeof questionText !== "string" || !questionText.trim()) throw new Error(`Question ${index + 1} needs question_text.`);
+    const optionA = options.A;
+    const optionB = options.B;
+    const optionC = options.C;
+    const optionD = options.D;
+    if (typeof optionA !== "string" || !optionA.trim()) throw new Error(`Question ${index + 1} needs a non-empty options.A.`);
+    if (typeof optionB !== "string" || !optionB.trim()) throw new Error(`Question ${index + 1} needs a non-empty options.B.`);
+    if (typeof optionC !== "string" || !optionC.trim()) throw new Error(`Question ${index + 1} needs a non-empty options.C.`);
+    if (typeof optionD !== "string" || !optionD.trim()) throw new Error(`Question ${index + 1} needs a non-empty options.D.`);
+
+    const correct = value.correct_answer;
+    if (correct !== "A" && correct !== "B" && correct !== "C" && correct !== "D") {
+      throw new Error(`Question ${index + 1}: correct_answer must be A, B, C, or D.`);
+    }
+
+    const questionNumber = value.question_number;
+    if (questionNumber !== undefined && questionNumber !== null) {
+      if (typeof questionNumber !== "number" || !Number.isInteger(questionNumber) || questionNumber < 1) {
+        throw new Error(`Question ${index + 1}: question_number must be a positive integer or null.`);
+      }
+    }
+
+    const subjectSlug =
+      typeof value.subject_slug === "string" && value.subject_slug.trim()
+        ? value.subject_slug.trim().toLowerCase()
+        : null;
+
+    return {
+      subjectSlug,
+      examId: typeof value.exam_id === "string" ? value.exam_id.trim() || null : null,
+      questionText: questionText.trim(),
+      options: { A: optionA, B: optionB, C: optionC, D: optionD },
+      imageUrl: typeof value.image_url === "string" ? value.image_url.trim() || null : null,
+      questionNumber: typeof questionNumber === "number" ? questionNumber : null,
+      correctAnswer: correct,
+    };
+  });
+
+  return { rawQuestions, questions };
+}
+
+function buildTemplate(subjectSlug: string) {
+  return JSON.stringify(
     {
-      subject_slug: "mathematics",
-      exam_id: null,
-      topic_id: null,
-      question_text: "Replace with your question text",
-      options: { A: "Option A", B: "Option B", C: "Option C", D: "Option D" },
-      correct_answer: "A",
-      explanation: null,
-      image_url: null,
-      difficulty: "medium",
-      source: "Add the real source here",
-      question_number: null,
+      questions: [
+        {
+          subject_slug: subjectSlug || "biology",
+          exam_id: null,
+          topic_id: null,
+          question_text: "Replace with your question text",
+          options: { A: "Option A", B: "Option B", C: "Option C", D: "Option D" },
+          correct_answer: "A",
+          explanation: "Optional explanation shown after answering.",
+          image_url: null,
+          difficulty: "medium",
+          source: "EUEE",
+          question_number: 1,
+        },
+      ],
     },
-  ],
-}, null, 2);
+    null,
+    2,
+  );
+}
 
 async function fetchDashboard(): Promise<DashboardData> {
   const response = await fetch("/api/admin/overview", { cache: "no-store" });
-  const body = await response.json() as DashboardData & { error?: string };
+  const body = (await response.json()) as DashboardData & { error?: string };
   if (!response.ok) throw new Error(body.error ?? "Dashboard data could not be loaded.");
   return body;
 }
@@ -44,13 +141,38 @@ export function AdminDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [busyCourseId, setBusyCourseId] = useState<string | null>(null);
+
+  // Add course form state
+  const [courseName, setCourseName] = useState("");
+  const [courseSlug, setCourseSlug] = useState("");
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [courseStream, setCourseStream] = useState<AcademicStream>("natural-science");
+  const [courseDescription, setCourseDescription] = useState("");
+  const [creatingCourse, setCreatingCourse] = useState(false);
+  const [courseNotice, setCourseNotice] = useState<string | null>(null);
+
+  // JSON question importer state
+  const [targetMode, setTargetMode] = useState<ImportTargetMode>("existing");
+  const [selectedCourseSlug, setSelectedCourseSlug] = useState("");
+  const [importNewCourseName, setImportNewCourseName] = useState("");
+  const [importNewCourseStream, setImportNewCourseStream] = useState<AcademicStream>("natural-science");
+  const [pastedJson, setPastedJson] = useState("");
+  const [readingFile, setReadingFile] = useState(false);
+  const [savingImport, setSavingImport] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [previewIndex, setPreviewIndex] = useState(0);
 
   async function loadDashboard() {
     try {
-      setData(await fetchDashboard());
+      const next = await fetchDashboard();
+      setData(next);
       setError(null);
+      setSelectedCourseSlug((current) => {
+        if (current && next.subjects.some((s) => s.slug === current)) return current;
+        return next.subjects[0]?.slug ?? "";
+      });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Dashboard data could not be loaded.");
     }
@@ -58,17 +180,124 @@ export function AdminDashboard() {
 
   useEffect(() => {
     let active = true;
-    void fetchDashboard().then((body) => {
-      if (active) setData(body);
-    }).catch((caught: unknown) => {
-      if (active) setError(caught instanceof Error ? caught.message : "Dashboard data could not be loaded.");
-    });
-    return () => { active = false; };
+    void fetchDashboard()
+      .then((body) => {
+        if (!active) return;
+        setData(body);
+        setSelectedCourseSlug((current) => {
+          if (current && body.subjects.some((s) => s.slug === current)) return current;
+          return body.subjects[0]?.slug ?? "";
+        });
+      })
+      .catch((caught: unknown) => {
+        if (active) setError(caught instanceof Error ? caught.message : "Dashboard data could not be loaded.");
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  async function importFile(file: File | undefined) {
+  async function handleCreateCourse(event: React.FormEvent) {
+    event.preventDefault();
+    setCourseNotice(null);
+    const trimmedName = courseName.trim();
+    if (!trimmedName) {
+      setCourseNotice("Enter a course name.");
+      return;
+    }
+
+    setCreatingCourse(true);
+    try {
+      const response = await fetch("/api/admin/courses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmedName,
+          slug: courseSlug.trim() || slugifyCourseName(trimmedName),
+          stream: courseStream,
+          description: courseDescription.trim() || null,
+        }),
+      });
+      const body = (await response.json()) as {
+        course?: Subject;
+        warning?: string;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(body.error ?? "Course could not be created.");
+      setCourseName("");
+      setCourseSlug("");
+      setSlugTouched(false);
+      setCourseDescription("");
+      setCourseNotice(
+        body.warning
+          ? `Added "${body.course?.name ?? trimmedName}". ${body.warning}`
+          : `Added course "${body.course?.name ?? trimmedName}" to ${getStreamLabel(courseStream)}.`,
+      );
+      if (body.course?.slug) {
+        setSelectedCourseSlug(body.course.slug);
+      }
+      await loadDashboard();
+    } catch (caught) {
+      setCourseNotice(caught instanceof Error ? caught.message : "Course could not be created.");
+    } finally {
+      setCreatingCourse(false);
+    }
+  }
+
+  async function handleCourseStreamChange(course: Subject, nextStream: AcademicStream) {
+    if (course.stream === nextStream) return;
+    setBusyCourseId(course.id);
+    setCourseNotice(null);
+    try {
+      const response = await fetch(`/api/admin/courses/${course.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stream: nextStream }),
+      });
+      const body = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(body.error ?? "Course stream could not be updated.");
+      setCourseNotice(`Moved "${course.name}" to ${getStreamLabel(nextStream)}.`);
+      await loadDashboard();
+    } catch (caught) {
+      setCourseNotice(caught instanceof Error ? caught.message : "Course stream could not be updated.");
+    } finally {
+      setBusyCourseId(null);
+    }
+  }
+
+  async function handleDeleteCourse(course: Subject) {
+    setBusyCourseId(course.id);
+    setCourseNotice(null);
+    try {
+      const response = await fetch(`/api/admin/courses/${course.id}`, { method: "DELETE" });
+      const body = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(body.error ?? "Course could not be deleted.");
+      setCourseNotice(`Deleted course "${course.name}".`);
+      await loadDashboard();
+    } catch (caught) {
+      setCourseNotice(caught instanceof Error ? caught.message : "Course could not be deleted.");
+    } finally {
+      setBusyCourseId(null);
+    }
+  }
+
+  function applyPreviewFromRaw(raw: string) {
+    const parsed = parseQuestionPreview(JSON.parse(raw) as unknown);
+    setPreview({
+      rawQuestions: parsed.rawQuestions,
+      questions: parsed.questions,
+      saved: false,
+      savedSlug: null,
+    });
+    setPreviewIndex(0);
+    setNotice(`Preview ready (${parsed.questions.length} question${parsed.questions.length === 1 ? "" : "s"}). Review and click Save.`);
+  }
+
+  async function prepareFile(file: File | undefined) {
     if (!file) return;
     setNotice(null);
+    setPreview(null);
+    setPreviewIndex(0);
     if (!file.name.toLowerCase().endsWith(".json")) {
       setNotice("Choose a .json file.");
       return;
@@ -78,21 +307,84 @@ export function AdminDashboard() {
       return;
     }
 
-    setUploading(true);
+    setReadingFile(true);
+    try {
+      const raw = await file.text();
+      setPastedJson(raw);
+      applyPreviewFromRaw(raw);
+    } catch (caught) {
+      setNotice(caught instanceof Error ? caught.message : "The JSON file could not be read.");
+    } finally {
+      setReadingFile(false);
+    }
+  }
+
+  function handlePreviewPastedJson() {
+    setNotice(null);
+    setPreview(null);
+    if (!pastedJson.trim()) {
+      setNotice("Paste question JSON first, or upload a .json file.");
+      return;
+    }
+    try {
+      applyPreviewFromRaw(pastedJson);
+    } catch (caught) {
+      setNotice(caught instanceof Error ? caught.message : "Invalid JSON text.");
+    }
+  }
+
+  async function saveImport() {
+    if (!preview || preview.saved) return;
+
+    const payload: Record<string, unknown> = { questions: preview.rawQuestions };
+    if (targetMode === "existing") {
+      if (!selectedCourseSlug) {
+        setNotice("Select an existing course first, or switch to 'New course name'.");
+        return;
+      }
+      payload.subjectSlug = selectedCourseSlug;
+    } else if (targetMode === "new") {
+      const trimmedNew = importNewCourseName.trim();
+      if (!trimmedNew) {
+        setNotice("Enter a course name to create for these questions.");
+        return;
+      }
+      payload.courseName = trimmedNew;
+      payload.stream = importNewCourseStream;
+    }
+
+    setSavingImport(true);
+    setNotice(null);
     try {
       const response = await fetch("/api/admin/questions/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: await file.text(),
+        body: JSON.stringify(payload),
       });
-      const body = await response.json() as { imported?: number; error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Questions could not be imported.");
-      setNotice(`Imported ${body.imported ?? 0} question${body.imported === 1 ? "" : "s"}.`);
+      const body = (await response.json()) as {
+        imported?: number;
+        createdCourse?: { name: string; slug: string; stream: AcademicStream } | null;
+        targetSlug?: string | null;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(body.error ?? "Questions could not be saved.");
+      const nextSlug = body.createdCourse?.slug ?? body.targetSlug ?? null;
+      setPreview((current) => (current ? { ...current, saved: true, savedSlug: nextSlug } : current));
+      setNotice(
+        body.createdCourse
+          ? `Created course "${body.createdCourse.name}" (${getStreamLabel(body.createdCourse.stream)}) and saved ${body.imported ?? 0} question${body.imported === 1 ? "" : "s"}.`
+          : `Saved ${body.imported ?? 0} question${body.imported === 1 ? "" : "s"} to the question bank.`,
+      );
+      if (body.createdCourse) {
+        setImportNewCourseName("");
+        setTargetMode("existing");
+        setSelectedCourseSlug(body.createdCourse.slug);
+      }
       await loadDashboard();
     } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : "Questions could not be imported.");
+      setNotice(caught instanceof Error ? caught.message : "Questions could not be saved.");
     } finally {
-      setUploading(false);
+      setSavingImport(false);
     }
   }
 
@@ -105,7 +397,7 @@ export function AdminDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ is_suspended: !user.is_suspended }),
       });
-      const body = await response.json() as { error?: string };
+      const body = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Student account could not be updated.");
       await loadDashboard();
       setNotice(user.is_suspended ? "Student account reactivated." : "Student account suspended.");
@@ -116,45 +408,502 @@ export function AdminDashboard() {
     }
   }
 
+  const currentQuestion = preview?.questions[previewIndex] ?? null;
+  const effectiveSlug =
+    targetMode === "existing"
+      ? selectedCourseSlug
+      : targetMode === "new"
+        ? slugifyCourseName(importNewCourseName)
+        : currentQuestion?.subjectSlug ?? "";
+  const currentSubject = effectiveSlug
+    ? data?.subjects.find((subject) => subject.slug === effectiveSlug)
+    : null;
+  const currentCourseLabel =
+    targetMode === "new" && importNewCourseName.trim()
+      ? `${importNewCourseName.trim()} (new · ${getStreamLabel(importNewCourseStream)})`
+      : currentSubject?.name ?? (effectiveSlug || "Unassigned");
+  const currentExam = currentQuestion?.examId
+    ? data?.exams.find((exam) => exam.id === currentQuestion.examId)
+    : null;
+  const practiceSubjectSlug = preview?.savedSlug ?? (effectiveSlug && data?.subjects.some((s) => s.slug === effectiveSlug) ? effectiveSlug : null);
+  const imageIsHttps = currentQuestion?.imageUrl
+    ? (() => {
+        try {
+          return new URL(currentQuestion.imageUrl).protocol === "https:";
+        } catch {
+          return false;
+        }
+      })()
+    : false;
+  const templateJson = buildTemplate(selectedCourseSlug || data?.subjects[0]?.slug || "biology");
+
   if (!data && !error) return <div className="page-wrap"><LoadingState label="Loading admin dashboard…" /></div>;
-  if (error && !data) return <div className="page-wrap"><PageHeader /><ErrorState message={error} /><p className="admin-help">Admin access uses the server-only <code>TELEGRAM_ADMIN_IDS</code> allowlist. Add your numeric Telegram ID to the environment, then redeploy.</p></div>;
+  if (error && !data) {
+    return (
+      <div className="page-wrap">
+        <PageHeader />
+        <ErrorState message={error} />
+        <p className="admin-help">
+          Admin access uses the server-only <code>TELEGRAM_ADMIN_IDS</code> allowlist. Add your numeric Telegram ID to the environment, then redeploy.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="page-wrap admin-page">
       <PageHeader />
+
+      {data?.streamColumnReady === false ? (
+        <div className="admin-warning" role="alert">
+          <strong>Database migration pending:</strong> Run <code>npx supabase db push --remote</code> to enable the <code>stream</code> column on courses so custom Natural Science / Social Science assignments persist in Supabase.
+        </div>
+      ) : null}
+
       <div className="admin-stats">
         <Stat label="Signed-in students" value={data?.totalUsers ?? 0} icon="♙" />
         <Stat label="Questions" value={data?.totalQuestions ?? 0} icon="✎" />
-        <Stat label="Subjects" value={data?.subjects.length ?? 0} icon="▦" />
+        <Stat label="Courses" value={data?.subjects.length ?? 0} icon="▦" />
         <Stat label="Exams" value={data?.exams.length ?? 0} icon="▤" />
       </div>
 
-      <section className="admin-panel" aria-labelledby="import-title">
-        <div className="admin-panel-heading"><div><p className="eyebrow">CONTENT</p><h2 id="import-title">Upload question JSON</h2></div><a className="text-link" href={`data:application/json;charset=utf-8,${encodeURIComponent(template)}`} download="euee-question-template.json">Download template ↗</a></div>
-        <p className="admin-panel-copy">Upload up to 500 questions at once. Subject slugs must match the existing catalog. Optional exam and topic values use their database UUIDs.</p>
-        <div className="admin-template-reference"><strong>Available subjects</strong><span>{data?.subjects.map((subject) => `${subject.name} (${subject.slug})`).join(" · ") || "None"}</span></div>
-        {data?.exams.length ? <div className="admin-template-reference"><strong>Exam IDs</strong><span>{data.exams.map((exam) => `${exam.name} ${exam.year}: ${exam.id}`).join(" · ")}</span></div> : null}
-        <label className="admin-file-picker"><span aria-hidden="true">↑</span><span>{uploading ? "Importing questions…" : "Choose a JSON file"}<small>Maximum size: 2 MB</small></span><input type="file" accept="application/json,.json" disabled={uploading} onChange={(event) => { void importFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
-        {notice ? <p className="admin-notice" role="status">{notice}</p> : null}
+      {/* Add & Manage Courses */}
+      <section className="admin-panel" aria-labelledby="courses-title">
+        <div className="admin-panel-heading">
+          <div>
+            <p className="eyebrow">COURSES &amp; STREAMS</p>
+            <h2 id="courses-title">Add course name</h2>
+          </div>
+          <span className="admin-muted">{data?.subjects.length ?? 0} total</span>
+        </div>
+        <p className="admin-panel-copy">
+          Create courses under <strong>Natural Science</strong>, <strong>Social Science</strong>, or <strong>Both Streams</strong>. Students see them immediately after selecting a stream.
+        </p>
+
+        <form className="admin-course-form" onSubmit={(event) => void handleCreateCourse(event)}>
+          <label className="admin-field">
+            <span>Course name</span>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Biology, History, Economics"
+              value={courseName}
+              onChange={(event) => {
+                const next = event.target.value;
+                setCourseName(next);
+                if (!slugTouched) setCourseSlug(slugifyCourseName(next));
+              }}
+            />
+          </label>
+          <label className="admin-field">
+            <span>Stream</span>
+            <select
+              value={courseStream}
+              onChange={(event) => setCourseStream(event.target.value as AcademicStream)}
+            >
+              {STREAM_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="admin-field">
+            <span>Slug (URL id)</span>
+            <input
+              type="text"
+              placeholder="auto-generated"
+              value={courseSlug}
+              onChange={(event) => {
+                setSlugTouched(true);
+                setCourseSlug(event.target.value.toLowerCase());
+              }}
+            />
+          </label>
+          <label className="admin-field">
+            <span>Description (optional)</span>
+            <input
+              type="text"
+              placeholder="Short note shown on course card"
+              value={courseDescription}
+              onChange={(event) => setCourseDescription(event.target.value)}
+            />
+          </label>
+          <button className="practice-primary-button admin-submit-btn" type="submit" disabled={creatingCourse}>
+            {creatingCourse ? "Adding…" : "+ Add course"}
+          </button>
+        </form>
+
+        {courseNotice ? <p className="admin-notice" role="status">{courseNotice}</p> : null}
+
+        {data?.subjects.length ? (
+          <div className="admin-table-wrap admin-courses-table">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Course</th>
+                  <th>Stream</th>
+                  <th>Questions</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.subjects.map((course) => (
+                  <tr key={course.id}>
+                    <td>
+                      <strong>{course.name}</strong>
+                      <small>{course.slug}</small>
+                    </td>
+                    <td>
+                      <select
+                        className="admin-inline-select"
+                        value={course.stream}
+                        disabled={busyCourseId === course.id}
+                        aria-label={`Stream for ${course.name}`}
+                        onChange={(event) => void handleCourseStreamChange(course, event.target.value as AcademicStream)}
+                      >
+                        {STREAM_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>{course.questionCount}</td>
+                    <td>
+                      <div className="admin-row-actions">
+                        <Link className="admin-action" href={`/subjects/${course.slug}/practice`}>
+                          Open
+                        </Link>
+                        <button
+                          type="button"
+                          className="admin-action admin-action-danger"
+                          disabled={busyCourseId === course.id || course.questionCount > 0}
+                          title={course.questionCount > 0 ? "Cannot delete a course with questions" : "Delete empty course"}
+                          onClick={() => void handleDeleteCourse(course)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="admin-panel-copy">No courses yet. Add your first course above.</p>
+        )}
       </section>
 
-      <section className="admin-panel" aria-labelledby="users-title">
-        <div className="admin-panel-heading"><div><p className="eyebrow">ACCOUNTS</p><h2 id="users-title">Signed-in students</h2></div><span className="admin-muted">Showing latest {data?.users.length ?? 0} of {data?.totalUsers ?? 0}</span></div>
-        {data?.users.length ? (
-          <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Student</th><th>Telegram ID</th><th>Joined</th><th>Status</th><th>Access</th></tr></thead><tbody>
-            {data.users.map((user) => <tr key={user.id}><td><strong>{user.display_name || "Student"}</strong><small>{user.username ? `@${user.username}` : "No username"}</small></td><td>{user.telegram_id}</td><td>{new Date(user.created_at).toLocaleDateString()}</td><td><span className={`admin-status ${user.is_suspended ? "suspended" : "active"}`}>{user.is_suspended ? "Suspended" : "Active"}</span></td><td><button className="admin-action" type="button" disabled={busyUserId === user.id} onClick={() => void setSuspended(user)}>{busyUserId === user.id ? "Saving…" : user.is_suspended ? "Reactivate" : "Suspend"}</button></td></tr>)}
-          </tbody></table></div>
-        ) : <p className="admin-panel-copy">No signed-in students yet.</p>}
+      {/* Upload JSON Questions */}
+      <section className="admin-panel" aria-labelledby="import-title">
+        <div className="admin-panel-heading">
+          <div>
+            <p className="eyebrow">CONTENT</p>
+            <h2 id="import-title">Upload question JSON</h2>
+          </div>
+          <a
+            className="text-link"
+            href={`data:application/json;charset=utf-8,${encodeURIComponent(templateJson)}`}
+            download="euee-question-template.json"
+          >
+            Download template ↗
+          </a>
+        </div>
+        <p className="admin-panel-copy">
+          Select an existing course, type a <strong>new course name</strong> (auto-created on save), or read <code>subject_slug</code> from inside the JSON file. Upload up to 500 questions (max 2 MB).
+        </p>
+
+        <div className="admin-target-modes" role="radiogroup" aria-label="Course assignment mode">
+          <button
+            type="button"
+            className={`admin-mode-pill${targetMode === "existing" ? " active" : ""}`}
+            onClick={() => setTargetMode("existing")}
+          >
+            Existing course
+          </button>
+          <button
+            type="button"
+            className={`admin-mode-pill${targetMode === "new" ? " active" : ""}`}
+            onClick={() => setTargetMode("new")}
+          >
+            + New course name
+          </button>
+          <button
+            type="button"
+            className={`admin-mode-pill${targetMode === "from_json" ? " active" : ""}`}
+            onClick={() => setTargetMode("from_json")}
+          >
+            Use JSON subject_slug
+          </button>
+        </div>
+
+        {targetMode === "existing" ? (
+          <div className="admin-target-fields">
+            <label className="admin-field">
+              <span>Target course</span>
+              <select
+                value={selectedCourseSlug}
+                onChange={(event) => setSelectedCourseSlug(event.target.value)}
+              >
+                {data?.subjects.length ? (
+                  data.subjects.map((subject) => (
+                    <option key={subject.id} value={subject.slug}>
+                      {subject.name} — {getStreamLabel(subject.stream)} ({subject.questionCount} q)
+                    </option>
+                  ))
+                ) : (
+                  <option value="">No courses yet — switch to “+ New course name”</option>
+                )}
+              </select>
+            </label>
+          </div>
+        ) : null}
+
+        {targetMode === "new" ? (
+          <div className="admin-target-fields admin-target-fields-2">
+            <label className="admin-field">
+              <span>New course name</span>
+              <input
+                type="text"
+                placeholder="e.g. Geography"
+                value={importNewCourseName}
+                onChange={(event) => setImportNewCourseName(event.target.value)}
+              />
+            </label>
+            <label className="admin-field">
+              <span>Stream</span>
+              <select
+                value={importNewCourseStream}
+                onChange={(event) => setImportNewCourseStream(event.target.value as AcademicStream)}
+              >
+                {STREAM_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : null}
+
+        {data?.exams.length ? (
+          <div className="admin-template-reference">
+            <strong>Exam IDs (optional)</strong>
+            <span>{data.exams.map((exam) => `${exam.name} ${exam.year}: ${exam.id}`).join(" · ")}</span>
+          </div>
+        ) : null}
+
+        <label className="admin-file-picker">
+          <span aria-hidden="true">↑</span>
+          <span>
+            {readingFile ? "Preparing preview…" : "Choose a JSON file"}
+            <small>Maximum size: 2 MB · supports array or {"{ \"questions\": [...] }"}</small>
+          </span>
+          <input
+            type="file"
+            accept="application/json,.json"
+            disabled={readingFile || savingImport}
+            onChange={(event) => {
+              void prepareFile(event.target.files?.[0]);
+              event.currentTarget.value = "";
+            }}
+          />
+        </label>
+
+        <details className="admin-paste-details">
+          <summary>Or paste JSON directly</summary>
+          <textarea
+            className="admin-json-textarea"
+            rows={7}
+            placeholder='{"questions":[{"question_text":"...","options":{"A":"...","B":"...","C":"...","D":"..."},"correct_answer":"A"}]}'
+            value={pastedJson}
+            onChange={(event) => setPastedJson(event.target.value)}
+          />
+          <button
+            type="button"
+            className="admin-action"
+            onClick={handlePreviewPastedJson}
+          >
+            Preview pasted JSON
+          </button>
+        </details>
+
+        {notice ? <p className="admin-notice" role="status">{notice}</p> : null}
+
+        {preview && currentQuestion ? (
+          <div className="admin-question-preview">
+            <div className="admin-preview-badges">
+              <span>
+                Question {previewIndex + 1} of {preview.questions.length}
+              </span>
+              <span>{currentCourseLabel}</span>
+              {currentExam ? (
+                <span>
+                  {currentExam.name} {currentExam.year}
+                </span>
+              ) : null}
+              <span>Answer: {currentQuestion.correctAnswer}</span>
+            </div>
+            <div className="admin-preview-question-text">
+              <MathContent content={currentQuestion.questionText} />
+            </div>
+            {imageIsHttps && currentQuestion.imageUrl ? (
+              <Image
+                className="admin-preview-image"
+                src={currentQuestion.imageUrl}
+                alt="Question illustration"
+                width={1200}
+                height={800}
+                unoptimized
+              />
+            ) : null}
+            <div className="admin-preview-options" aria-label="Answer options">
+              {(["A", "B", "C", "D"] as const).map((answer) => (
+                <div
+                  className={`admin-preview-option${answer === currentQuestion.correctAnswer ? " is-answer" : ""}`}
+                  key={answer}
+                >
+                  <strong>{answer}.</strong>
+                  <MathContent content={currentQuestion.options[answer]} />
+                </div>
+              ))}
+            </div>
+            <div className="admin-preview-navigation">
+              <button
+                className="admin-action"
+                type="button"
+                disabled={previewIndex === 0}
+                onClick={() => setPreviewIndex((index) => index - 1)}
+              >
+                ← Previous question
+              </button>
+              <button
+                className="admin-action"
+                type="button"
+                disabled={previewIndex === preview.questions.length - 1}
+                onClick={() => setPreviewIndex((index) => index + 1)}
+              >
+                Next question →
+              </button>
+            </div>
+            <div className="admin-import-actions">
+              {preview.saved ? (
+                <>
+                  <span className="admin-saved-label" role="status">
+                    Saved to the question bank
+                  </span>
+                  {practiceSubjectSlug ? (
+                    <Link className="text-link" href={`/subjects/${practiceSubjectSlug}/practice`}>
+                      Practice this course ↗
+                    </Link>
+                  ) : null}
+                </>
+              ) : (
+                <button
+                  className="practice-primary-button"
+                  type="button"
+                  disabled={savingImport}
+                  onClick={() => void saveImport()}
+                >
+                  {savingImport
+                    ? "Saving questions…"
+                    : `Save ${preview.questions.length} question${preview.questions.length === 1 ? "" : "s"} to ${currentCourseLabel}`}
+                </button>
+              )}
+              <span className="admin-muted">
+                Question number: {currentQuestion.questionNumber ?? previewIndex + 1}
+              </span>
+            </div>
+          </div>
+        ) : null}
       </section>
-      <div className="admin-footer"><span>JSON question import</span><span>Subject slugs: {data?.subjects.map((subject) => subject.slug).join(", ") || "none"}</span></div>
+
+      {/* Signed-in Students */}
+      <section className="admin-panel" aria-labelledby="users-title">
+        <div className="admin-panel-heading">
+          <div>
+            <p className="eyebrow">ACCOUNTS</p>
+            <h2 id="users-title">Signed-in students</h2>
+          </div>
+          <span className="admin-muted">
+            Showing latest {data?.users.length ?? 0} of {data?.totalUsers ?? 0}
+          </span>
+        </div>
+        {data?.users.length ? (
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Telegram ID</th>
+                  <th>Joined</th>
+                  <th>Status</th>
+                  <th>Access</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.users.map((user) => (
+                  <tr key={user.id}>
+                    <td>
+                      <strong>{user.display_name || "Student"}</strong>
+                      <small>{user.username ? `@${user.username}` : "No username"}</small>
+                    </td>
+                    <td>{user.telegram_id}</td>
+                    <td>{new Date(user.created_at).toLocaleDateString()}</td>
+                    <td>
+                      <span className={`admin-status ${user.is_suspended ? "suspended" : "active"}`}>
+                        {user.is_suspended ? "Suspended" : "Active"}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        className="admin-action"
+                        type="button"
+                        disabled={busyUserId === user.id}
+                        onClick={() => void setSuspended(user)}
+                      >
+                        {busyUserId === user.id ? "Saving…" : user.is_suspended ? "Reactivate" : "Suspend"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="admin-panel-copy">No signed-in students yet.</p>
+        )}
+      </section>
+      <div className="admin-footer">
+        <span>Courses &amp; JSON question import</span>
+        <span>Available slugs: {data?.subjects.map((subject) => subject.slug).join(", ") || "none"}</span>
+      </div>
     </div>
   );
 }
 
 function PageHeader() {
-  return <div className="page-intro admin-page-intro"><p className="eyebrow">EUEE PREP</p><h1>Admin dashboard</h1><p className="welcome-copy">Manage study content and student access.</p></div>;
+  return (
+    <div className="page-intro admin-page-intro">
+      <p className="eyebrow">EUEE PREP</p>
+      <h1>Admin dashboard</h1>
+      <p className="welcome-copy">Add courses, assign Natural or Social Science streams, upload question JSON, and manage students.</p>
+    </div>
+  );
 }
 
 function Stat({ label, value, icon }: { label: string; value: number; icon: string }) {
-  return <article className="admin-stat"><span className="admin-stat-icon" aria-hidden="true">{icon}</span><div><strong>{value.toLocaleString()}</strong><small>{label}</small></div></article>;
+  return (
+    <article className="admin-stat">
+      <span className="admin-stat-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <div>
+        <strong>{value.toLocaleString()}</strong>
+        <small>{label}</small>
+      </div>
+    </article>
+  );
 }

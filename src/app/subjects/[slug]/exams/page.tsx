@@ -8,7 +8,7 @@ type SubjectSummary = { id: string; name: string; slug: string; description: str
 type ExamSummary = { id: string; name: string; year: number; month: number | null; description: string | null };
 
 export default function SubjectExamsPage({ params }: { params: Promise<{ slug: string }> }) {
-  return <Suspense fallback={<div className="page-wrap"><LoadingState label="Loading subject exams…" /></div>}><SubjectExamsContent params={params} /></Suspense>;
+  return <Suspense fallback={<div className="page-wrap"><LoadingState label="Loading course exams…" /></div>}><SubjectExamsContent params={params} /></Suspense>;
 }
 
 async function SubjectExamsContent({ params }: { params: Promise<{ slug: string }> }) {
@@ -35,7 +35,7 @@ async function SubjectExamsContent({ params }: { params: Promise<{ slug: string 
         .not("exam_id", "is", null);
       if (questionResult.error) unavailable = true;
       else {
-        const examIds = [...new Set((questionResult.data ?? []).flatMap((row) => row.exam_id ? [row.exam_id] : []))];
+        const examIds = [...new Set((questionResult.data ?? []).flatMap((row) => (row.exam_id ? [row.exam_id] : [])))];
         if (examIds.length) {
           const examResult = await supabase
             .from("exams")
@@ -52,16 +52,37 @@ async function SubjectExamsContent({ params }: { params: Promise<{ slug: string 
     unavailable = true;
   }
 
-  if (unavailable) return <div className="page-wrap"><ErrorState message="Exams for this subject are temporarily unavailable." /></div>;
+  if (unavailable) return <div className="page-wrap"><ErrorState message="Exams for this course are temporarily unavailable." /></div>;
   if (!subject) notFound();
 
   return (
     <div className="page-wrap">
-      <div className="page-intro"><p className="eyebrow">SUBJECT</p><h1>{subject.name} exams</h1><p className="welcome-copy">Choose an available exam paper for this subject.</p><Link className="text-link" href={`/subjects/${subject.slug}/practice`}>Practice {subject.name} questions ↗</Link><br /><Link className="text-link" href="/subjects">← All subjects</Link></div>
+      <div className="page-intro">
+        <p className="eyebrow">COURSE EXAMS</p>
+        <h1>{subject.name} exams</h1>
+        <p className="welcome-copy">Choose an available exam paper or practice randomized questions for this course.</p>
+        <div className="practice-header-links">
+          <Link className="text-link" href="/subjects">← Back to streams</Link>
+          <Link className="text-link" href={`/subjects/${subject.slug}/practice`}>Practice {subject.name} ↗</Link>
+        </div>
+      </div>
       {exams.length ? (
-        <div className="catalog-grid catalog-grid-wide">{exams.map((exam) => <article className="catalog-card exam-card" key={exam.id}><span className="catalog-icon">▤</span><span className="catalog-card-copy"><strong>{exam.name}</strong><small>{[exam.month ? monthName(exam.month) : null, exam.year].filter(Boolean).join(" · ")}{exam.description ? ` · ${exam.description}` : ""}</small></span></article>)}</div>
+        <div className="catalog-grid catalog-grid-wide">
+          {exams.map((exam) => (
+            <article className="catalog-card exam-card" key={exam.id}>
+              <span className="catalog-icon">▤</span>
+              <span className="catalog-card-copy">
+                <strong>{exam.name}</strong>
+                <small>
+                  {[exam.month ? monthName(exam.month) : null, exam.year].filter(Boolean).join(" · ")}
+                  {exam.description ? ` · ${exam.description}` : ""}
+                </small>
+              </span>
+            </article>
+          ))}
+        </div>
       ) : (
-        <EmptyState title="No exams for this subject yet" message="Exam papers will appear here once they are connected to this subject’s questions." />
+        <EmptyState title="No exams for this course yet" message="Exam papers will appear here once they are connected to this course’s questions." />
       )}
     </div>
   );

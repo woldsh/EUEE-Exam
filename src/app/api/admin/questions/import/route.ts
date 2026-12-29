@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/require-admin";
-import type { Database } from "@/lib/supabase/database.types";
+import {
+  isAcademicStream,
+  isMissingStreamColumnError,
+  isValidSlug,
+  slugifyCourseName,
+} from "@/lib/streams";
+import type { AcademicStream, Database } from "@/lib/supabase/database.types";
 
 type QuestionRow = Database["public"]["Tables"]["questions"]["Insert"];
 type RawQuestion = Record<string, unknown>;
@@ -33,27 +39,51 @@ export async function POST(request: Request) {
 
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (Number.isFinite(contentLength) && contentLength > MAX_FILE_BYTES) {
-    return NextResponse.json({ error: "The JSON file is larger than 2 MB." }, { status: 413 });
+    return NextResponse.json({ error: "The JSON payload is larger than 2 MB." }, { status: 413 });
   }
 
   let payload: unknown;
   try {
     const text = await request.text();
     if (new TextEncoder().encode(text).byteLength > MAX_FILE_BYTES) {
-      return NextResponse.json({ error: "The JSON file is larger than 2 MB." }, { status: 413 });
+      return NextResponse.json({ error: "The JSON payload is larger than 2 MB." }, { status: 413 });
     }
     payload = JSON.parse(text) as unknown;
   } catch {
     return NextResponse.json({ error: "Upload a valid JSON file." }, { status: 400 });
   }
 
-  const rawQuestions = Array.isArray(payload) ? payload : isRecord(payload) ? payload.questions : null;
+  const wrapper = isRecord(payload) ? payload : null;
+  const rawQuestions = Array.isArray(payload) ? payload : wrapper ? wrapper.questions : null;
   if (!Array.isArray(rawQuestions) || rawQuestions.length === 0 || rawQuestions.length > MAX_QUESTIONS) {
-    return NextResponse.json({ error: `Provide between 1 and ${MAX_QUESTIONS} questions as an array or { "questions": [...] }.` }, { status: 400 });
+    return NextResponse.json(
+      { error: `Provide between 1 and ${MAX_QUESTIONS} questions as an array or { "questions": [...] }.` },
+      { status: 400 },
+    );
+  }
+
+  // Optional target course override from the admin UI:
+  // - subjectSlug: assign every question without its own override to an existing course
+  // - courseName + stream: create the course if missing and assign all questions to it
+  const overrideSlugRaw = wrapper && typeof wrapper.subjectSlug === "string" ? wrapper.subjectSlug.trim().toLowerCase() : "";
+  const overrideCourseName = wrapper && typeof wrapper.courseName === "string" ? wrapper.courseName.trim() : "";
+  const overrideStream: AcademicStream =
+    wrapper && isAcademicStream(wrapper.stream) ? wrapper.stream : "natural-science";
+  const overrideDescription =
+    wrapper && typeof wrapper.courseDescription === "string" ? wrapper.courseDescription.trim() || null : null;
+
+  const targetSlugOverride = overrideCourseName
+    ? slugifyCourseName(overrideCourseName)
+    : overrideSlugRaw || "";
+
+  if (targetSlugOverride && !isValidSlug(targetSlugOverride)) {
+    return NextResponse.json({ error: "Invalid target course name or slug." }, { status: 400 });
   }
 
   let rows: QuestionRow[];
+  let resolvedSlugs: string[];
   try {
+    resolvedSlugs = [];
     rows = rawQuestions.map((value, index) => {
       if (!isRecord(value)) throw new Error(`Question ${index + 1} must be an object.`);
       const options = value.options;
@@ -67,10 +97,26 @@ export async function POST(request: Request) {
         throw new Error(`Question ${index + 1}: difficulty must be easy, medium, or hard.`);
       }
       const questionNumber = value.question_number;
-      if (questionNumber !== undefined && questionNumber !== null && (!Number.isInteger(questionNumber) || (questionNumber as number) < 1)) {
+      if (
+        questionNumber !== undefined &&
+        questionNumber !== null &&
+        (!Number.isInteger(questionNumber) || (questionNumber as number) < 1)
+      ) {
         throw new Error(`Question ${index + 1}: question_number must be a positive integer.`);
       }
-      requiredText(value.subject_slug, "subject_slug", index, 80).toLowerCase();
+
+      const rawQuestionSlug =
+        typeof value.subject_slug === "string" && value.subject_slug.trim()
+          ? value.subject_slug.trim().toLowerCase()
+          : "";
+      const finalSlug = targetSlugOverride || rawQuestionSlug;
+      if (!finalSlug || !isValidSlug(finalSlug)) {
+        throw new Error(
+          `Question ${index + 1}: provide a valid subject_slug in the JSON or select/enter a target course name.`,
+        );
+      }
+      resolvedSlugs.push(finalSlug);
+
       const examId = optionalText(value.exam_id, "exam_id", index, 36);
       const topicId = optionalText(value.topic_id, "topic_id", index, 36);
       if (examId && !UUID_PATTERN.test(examId)) throw new Error(`Question ${index + 1}: exam_id must be a UUID or null.`);
@@ -78,7 +124,11 @@ export async function POST(request: Request) {
       const imageUrl = optionalText(value.image_url, "image_url", index, 2048);
       if (imageUrl) {
         let parsed: URL;
-        try { parsed = new URL(imageUrl); } catch { throw new Error(`Question ${index + 1}: image_url must be a valid HTTPS URL.`); }
+        try {
+          parsed = new URL(imageUrl);
+        } catch {
+          throw new Error(`Question ${index + 1}: image_url must be a valid HTTPS URL.`);
+        }
         if (parsed.protocol !== "https:") throw new Error(`Question ${index + 1}: image_url must use HTTPS.`);
       }
 
@@ -103,50 +153,106 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Question JSON is invalid." }, { status: 400 });
   }
 
-  const subjectSlugs = [...new Set(rawQuestions.map((item) => isRecord(item) && typeof item.subject_slug === "string" ? item.subject_slug.trim().toLowerCase() : ""))];
-  const subjectResult = await check.context.admin.from("subjects").select("id, slug").in("slug", subjectSlugs);
+  const { admin } = check.context;
+  const uniqueSlugs = [...new Set(resolvedSlugs)];
+  const subjectResult = await admin.from("subjects").select("id, slug").in("slug", uniqueSlugs);
   if (subjectResult.error) return NextResponse.json({ error: "Subjects could not be checked." }, { status: 503 });
   const subjectsBySlug = new Map((subjectResult.data ?? []).map((subject) => [subject.slug, subject.id]));
-  for (const [index, raw] of rawQuestions.entries()) {
-    if (!isRecord(raw) || !subjectsBySlug.has(String(raw.subject_slug).trim().toLowerCase())) {
-      return NextResponse.json({ error: `Question ${index + 1}: subject_slug does not match an existing subject.` }, { status: 400 });
+
+  let createdCourse: { id: string; name: string; slug: string; stream: AcademicStream } | null = null;
+  if (overrideCourseName && targetSlugOverride && !subjectsBySlug.has(targetSlugOverride)) {
+    const createResult = await admin
+      .from("subjects")
+      .insert({
+        name: overrideCourseName,
+        slug: targetSlugOverride,
+        description: overrideDescription,
+        stream: overrideStream,
+      })
+      .select("id, name, slug, stream")
+      .single();
+
+    if (createResult.error) {
+      if (isMissingStreamColumnError(createResult.error)) {
+        const fallbackCreate = await admin
+          .from("subjects")
+          .insert({
+            name: overrideCourseName,
+            slug: targetSlugOverride,
+            description: overrideDescription,
+          })
+          .select("id, name, slug")
+          .single();
+        if (fallbackCreate.error) {
+          return NextResponse.json({ error: "Could not create the new course before importing questions." }, { status: 503 });
+        }
+        subjectsBySlug.set(fallbackCreate.data.slug, fallbackCreate.data.id);
+        createdCourse = { ...fallbackCreate.data, stream: overrideStream };
+      } else {
+        return NextResponse.json({ error: "Could not create the new course before importing questions." }, { status: 503 });
+      }
+    } else {
+      subjectsBySlug.set(createResult.data.slug, createResult.data.id);
+      createdCourse = createResult.data;
     }
   }
 
-  const examIds = [...new Set(rows.flatMap((row) => row.exam_id ? [row.exam_id] : []))];
+  for (const [index, slug] of resolvedSlugs.entries()) {
+    if (!subjectsBySlug.has(slug)) {
+      return NextResponse.json(
+        { error: `Question ${index + 1}: course slug "${slug}" does not exist. Add it as a course first or enter a course name.` },
+        { status: 400 },
+      );
+    }
+  }
+
+  const examIds = [...new Set(rows.flatMap((row) => (row.exam_id ? [row.exam_id] : [])))];
   if (examIds.length) {
-    const result = await check.context.admin.from("exams").select("id").in("id", examIds);
+    const result = await admin.from("exams").select("id").in("id", examIds);
     if (result.error) return NextResponse.json({ error: "Exams could not be checked." }, { status: 503 });
     const found = new Set((result.data ?? []).map((exam) => exam.id));
     const missing = examIds.find((id) => !found.has(id));
     if (missing) return NextResponse.json({ error: "One or more exam_id values do not match an existing exam." }, { status: 400 });
   }
 
-  const topicIds = [...new Set(rows.flatMap((row) => row.topic_id ? [row.topic_id] : []))];
+  const topicIds = [...new Set(rows.flatMap((row) => (row.topic_id ? [row.topic_id] : [])))];
   const topicsById = new Map<string, string>();
   if (topicIds.length) {
-    const result = await check.context.admin.from("topics").select("id, subject_id").in("id", topicIds);
+    const result = await admin.from("topics").select("id, subject_id").in("id", topicIds);
     if (result.error) return NextResponse.json({ error: "Topics could not be checked." }, { status: 503 });
     for (const topic of result.data ?? []) topicsById.set(topic.id, topic.subject_id);
   }
 
   const topicMismatchIndex = rows.findIndex((row, index) => {
-    const raw = rawQuestions[index] as RawQuestion;
-    const subjectId = subjectsBySlug.get(String(raw.subject_slug).trim().toLowerCase())!;
+    const subjectId = subjectsBySlug.get(resolvedSlugs[index])!;
     return Boolean(row.topic_id && topicsById.get(row.topic_id) !== subjectId);
   });
   if (topicMismatchIndex >= 0) {
-    return NextResponse.json({ error: `Question ${topicMismatchIndex + 1}: topic_id must belong to the selected subject.` }, { status: 400 });
+    return NextResponse.json(
+      { error: `Question ${topicMismatchIndex + 1}: topic_id must belong to the selected course.` },
+      { status: 400 },
+    );
   }
-  const finalRows: QuestionRow[] = rows.map((row, index) => {
-    const raw = rawQuestions[index] as RawQuestion;
-    return { ...row, subject_id: subjectsBySlug.get(String(raw.subject_slug).trim().toLowerCase())! };
-  });
 
-  const { data, error } = await check.context.admin.from("questions").insert(finalRows).select("id");
+  const finalRows: QuestionRow[] = rows.map((row, index) => ({
+    ...row,
+    subject_id: subjectsBySlug.get(resolvedSlugs[index])!,
+  }));
+
+  const { data, error } = await admin.from("questions").insert(finalRows).select("id");
   if (error) {
-    return NextResponse.json({ error: "Questions were not imported. Check for duplicate exam question numbers and database constraints." }, { status: 409 });
+    return NextResponse.json(
+      { error: "Questions were not imported. Check for duplicate exam question numbers and database constraints." },
+      { status: 409 },
+    );
   }
 
-  return NextResponse.json({ imported: data?.length ?? 0 }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(
+    {
+      imported: data?.length ?? 0,
+      createdCourse,
+      targetSlug: targetSlugOverride || (uniqueSlugs.length === 1 ? uniqueSlugs[0] : null),
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

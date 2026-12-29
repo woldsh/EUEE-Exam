@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/require-admin";
+import { inferStreamFromSlug, isAcademicStream, isMissingStreamColumnError } from "@/lib/streams";
 
 export async function GET() {
   const check = await requireAdmin();
@@ -12,22 +13,66 @@ export async function GET() {
       .select("id, telegram_id, display_name, username, is_suspended, created_at", { count: "exact" })
       .order("created_at", { ascending: false })
       .limit(200),
-    admin.from("subjects").select("id, name, slug").order("name"),
+    admin.from("subjects").select("id, name, slug, description, stream").order("name"),
     admin.from("exams").select("id, name, year, month").order("year", { ascending: false }).order("month", { ascending: false }),
     admin.from("questions").select("id", { count: "exact", head: true }),
   ]);
 
-  if (usersResult.error || subjectsResult.error || examsResult.error || questionsResult.error) {
-    return NextResponse.json({ error: "Admin dashboard data could not be loaded." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  let streamColumnReady = true;
+  let subjectRows: { id: string; name: string; slug: string; description: string | null; stream: string }[] = [];
+
+  if (subjectsResult.error) {
+    if (!isMissingStreamColumnError(subjectsResult.error)) {
+      return NextResponse.json(
+        { error: "Admin dashboard data could not be loaded." },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    streamColumnReady = false;
+    const fallback = await admin.from("subjects").select("id, name, slug, description").order("name");
+    if (fallback.error) {
+      return NextResponse.json(
+        { error: "Admin dashboard data could not be loaded." },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    subjectRows = (fallback.data ?? []).map((row) => ({ ...row, stream: inferStreamFromSlug(row.slug) }));
+  } else {
+    subjectRows = (subjectsResult.data ?? []).map((row) => ({
+      ...row,
+      stream: isAcademicStream(row.stream) ? row.stream : inferStreamFromSlug(row.slug),
+    }));
+  }
+
+  if (usersResult.error || examsResult.error || questionsResult.error) {
+    return NextResponse.json(
+      { error: "Admin dashboard data could not be loaded." },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  const questionCounts = new Map<string, number>();
+  for (let offset = 0; ; offset += 1_000) {
+    const q = await admin.from("questions").select("subject_id").order("id").range(offset, offset + 999);
+    if (q.error) break;
+    const data = q.data ?? [];
+    for (const row of data) {
+      questionCounts.set(row.subject_id, (questionCounts.get(row.subject_id) ?? 0) + 1);
+    }
+    if (data.length < 1_000) break;
   }
 
   return NextResponse.json(
     {
       users: usersResult.data ?? [],
       totalUsers: usersResult.count ?? 0,
-      subjects: subjectsResult.data ?? [],
+      subjects: subjectRows.map((subject) => ({
+        ...subject,
+        questionCount: questionCounts.get(subject.id) ?? 0,
+      })),
       exams: examsResult.data ?? [],
       totalQuestions: questionsResult.count ?? 0,
+      streamColumnReady,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

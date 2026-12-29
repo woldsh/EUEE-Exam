@@ -3,16 +3,27 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { QuestionPractice } from "@/components/practice/question-practice";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { getStreamDefinition, isStreamSlug } from "@/lib/streams";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ stream?: string }>;
+};
 
-export default function SubjectPracticePage({ params }: Props) {
-  return <Suspense fallback={<div className="page-wrap"><LoadingState label="Loading subject practice…" /></div>}><SubjectPracticeContent params={params} /></Suspense>;
+export default function SubjectPracticePage({ params, searchParams }: Props) {
+  return (
+    <Suspense fallback={<div className="page-wrap"><LoadingState label="Loading course practice…" /></div>}>
+      <SubjectPracticeContent params={params} searchParams={searchParams} />
+    </Suspense>
+  );
 }
 
-async function SubjectPracticeContent({ params }: Props) {
+async function SubjectPracticeContent({ params, searchParams }: Props) {
   const { slug } = await params;
+  const { stream: streamParam } = await searchParams;
+  const streamDef = streamParam && isStreamSlug(streamParam) ? getStreamDefinition(streamParam) : null;
+
   let subject: { id: string; name: string; slug: string; description: string | null } | null = null;
   let questionTotal: number | null = null;
   let unavailable = false;
@@ -39,23 +50,47 @@ async function SubjectPracticeContent({ params }: Props) {
 
   if (unavailable) return <div className="page-wrap"><ErrorState message="Practice is temporarily unavailable. Please try again shortly." /></div>;
   if (!subject) notFound();
+
+  const backHref = streamDef ? `/streams/${streamDef.slug}` : "/subjects";
+  const backLabel = streamDef ? `← Back to ${streamDef.name}` : "← Back to streams";
+
   if (!questionTotal) {
     return (
       <div className="page-wrap">
-        <PracticeHeader subjectName={subject.name} />
-        <EmptyState title="No questions available yet" message="Practice questions will appear here after they are added to this subject." />
+        <PracticeHeader subjectName={subject.name} subjectSlug={subject.slug} backHref={backHref} backLabel={backLabel} />
+        <EmptyState title="No questions available yet" message="Practice questions will appear here after an admin uploads JSON questions for this course." />
       </div>
     );
   }
 
   return (
     <div className="page-wrap">
-      <PracticeHeader subjectName={subject.name} />
+      <PracticeHeader subjectName={subject.name} subjectSlug={subject.slug} backHref={backHref} backLabel={backLabel} />
       <QuestionPractice subjectSlug={subject.slug} subjectName={subject.name} questionTotal={questionTotal} />
     </div>
   );
 }
 
-function PracticeHeader({ subjectName }: { subjectName: string }) {
-  return <div className="page-intro"><p className="eyebrow">QUESTION PRACTICE</p><h1>{subjectName}</h1><p className="welcome-copy">Work through randomized questions and learn from each answer.</p><Link className="text-link" href="/practice">← All practice subjects</Link></div>;
+function PracticeHeader({
+  subjectName,
+  subjectSlug,
+  backHref,
+  backLabel,
+}: {
+  subjectName: string;
+  subjectSlug: string;
+  backHref: string;
+  backLabel: string;
+}) {
+  return (
+    <div className="page-intro">
+      <p className="eyebrow">COURSE PRACTICE</p>
+      <h1>{subjectName}</h1>
+      <p className="welcome-copy">Work through randomized questions and learn from each answer.</p>
+      <div className="practice-header-links">
+        <Link className="text-link" href={backHref}>{backLabel}</Link>
+        <Link className="text-link" href={`/subjects/${subjectSlug}/exams`}>Past exams ↗</Link>
+      </div>
+    </div>
+  );
 }

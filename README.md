@@ -26,7 +26,7 @@ select telegram_id, display_name from public.users order by created_at desc;
 
 Set `TELEGRAM_ADMIN_IDS` to one or more comma-separated Telegram IDs in `.env.local` and in Vercel, then restart locally or redeploy. The `/admin` link appears only for those IDs. Admin APIs verify the Supabase session and Telegram ID server-side.
 
-Apply the admin account controls migration with `npx supabase db push --remote`. The dashboard lists the latest signed-in students, allows student accounts to be suspended/reactivated, and imports up to 500 questions from a JSON file (maximum 2 MB). Download the JSON template from the dashboard. Each question needs an existing `subject_slug`; optional `exam_id` and `topic_id` values are database UUIDs. Suspended accounts are denied sign-in and private-data access by RLS.
+Apply the admin account controls migration with `npx supabase db push --remote`. The dashboard lists the latest signed-in students and allows student accounts to be suspended/reactivated. Its JSON importer previews questions in a navigable card before the **Save** action imports the batch (up to 500 questions, maximum 2 MB). Download the JSON template from the dashboard. Each question needs an existing `subject_slug`; optional `exam_id` and `topic_id` values are database UUIDs. Suspended accounts are denied sign-in and private-data access by RLS.
 
 ## Question practice
 

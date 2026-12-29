@@ -1,16 +1,20 @@
 -- DEMO ONLY: all questions in this file are fabricated development examples.
 -- They are not sourced from, and must not be represented as, EUEE exam content.
 
-insert into public.subjects (name, slug, description)
+insert into public.subjects (name, slug, description, stream)
 values
-  ('Mathematics', 'mathematics', 'Development catalog subject.'),
-  ('Physics', 'physics', 'Development catalog subject.'),
-  ('Chemistry', 'chemistry', 'Development catalog subject.'),
-  ('Biology', 'biology', 'Development catalog subject.'),
-  ('English', 'english', 'Development catalog subject.')
+  ('Mathematics', 'mathematics', 'Algebra, calculus, geometry & problem solving.', 'natural-science'),
+  ('Physics', 'physics', 'Mechanics, electricity, waves & modern physics.', 'natural-science'),
+  ('Chemistry', 'chemistry', 'Atomic structure, bonding & chemical reactions.', 'natural-science'),
+  ('Biology', 'biology', 'Cells, genetics, ecology & human physiology.', 'natural-science'),
+  ('English', 'english', 'Grammar, comprehension & vocabulary.', 'both'),
+  ('History', 'history', 'Ethiopian and world historical events.', 'social-science'),
+  ('Geography', 'geography', 'Physical, human & economic geography.', 'social-science'),
+  ('Economics', 'economics', 'Microeconomics, macroeconomics & development.', 'social-science')
 on conflict (slug) do update
 set name = excluded.name,
-    description = excluded.description;
+    description = excluded.description,
+    stream = excluded.stream;
 
 with demo_topics (subject_slug, name, slug) as (
   values
