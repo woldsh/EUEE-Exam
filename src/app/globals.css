@@ -130,6 +130,7 @@ a { color: inherit; text-decoration: none; }
 /* Exam Hub, Year Picker & Exam/With-Answers Runner (matching Exit Ace screenshots) */
 .exam-screen-shell { display: grid; gap: 16px; }
 .exam-runner-shell { padding-bottom: 12px; }
+.exam-focus-wrap { padding-bottom: 28px !important; }
 .exam-topbar { display: flex; align-items: center; gap: 14px; padding: 2px 0; }
 .exam-back-btn { display: inline-flex; min-height: 40px; align-items: center; gap: 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 700; box-shadow: var(--ref-shadow); transition: border-color .15s, transform .15s; white-space: nowrap; }
 .exam-back-btn:hover { border-color: var(--ref-blue); transform: translateX(-1px); }

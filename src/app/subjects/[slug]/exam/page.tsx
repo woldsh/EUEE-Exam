@@ -57,7 +57,7 @@ async function CourseExamContent({ params, searchParams }: Props) {
   const examTitle = title?.trim() || (source && source !== "__all__" ? source : subject.name);
 
   return (
-    <div className="page-wrap ref-page-wrap">
+    <div className="page-wrap ref-page-wrap exam-focus-wrap">
       <ExamRunner
         courseSlug={subject.slug}
         courseName={subject.name}

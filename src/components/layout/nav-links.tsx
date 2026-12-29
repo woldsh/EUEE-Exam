@@ -95,6 +95,10 @@ export function MobileNavLinks() {
   const { status, user } = useTelegramAuth();
   const isAdmin = status === "authenticated" && user.isAdmin;
 
+  // Hide bottom navigation during active exam/practice sessions so questions & options are fully visible.
+  const isExamRunner = /^\/subjects\/[^/]+\/(exam|practice)(?:\/|$)/.test(pathname);
+  if (isExamRunner) return null;
+
   return (
     <nav className="mobile-nav" aria-label="Mobile navigation">
       {mobileLinks.map((item) => {
