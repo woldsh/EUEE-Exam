@@ -1,7 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import type { PaymentMethod } from "@/lib/subscriptions";
 import type { UserAccessStatus } from "@/lib/subscriptions-server";
@@ -60,10 +61,19 @@ function getInitials(name: string): string {
   return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
 }
 
+const emptySubscribe = () => () => {};
+function readTelegramPhotoUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.Telegram?.WebApp?.initDataUnsafe?.user?.photo_url;
+  return typeof raw === "string" && raw.startsWith("https://") ? raw : null;
+}
+
 export function ProfileClient() {
   const [data, setData] = useState<ProfilePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const avatarUrl = useSyncExternalStore(emptySubscribe, readTelegramPhotoUrl, () => null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   // Inline Edit Name state
   const [editingName, setEditingName] = useState(false);
@@ -236,7 +246,19 @@ export function ProfileClient() {
         <div className="prof-account-stripe" aria-hidden="true" />
         <div className="prof-account-top">
           <div className="prof-avatar" aria-hidden="true">
-            {getInitials(profile.displayName)}
+            {avatarUrl && !avatarFailed ? (
+              <Image
+                src={avatarUrl}
+                alt={profile.displayName}
+                width={160}
+                height={160}
+                unoptimized
+                className="prof-avatar-img"
+                onError={() => setAvatarFailed(true)}
+              />
+            ) : (
+              getInitials(profile.displayName)
+            )}
           </div>
           <div className="prof-account-info">
             <span className="prof-role-badge">
@@ -564,7 +586,7 @@ export function ProfileClient() {
         </button>
 
         <a
-          href="https://t.me/EUEE_ExamBot"
+          href="https://t.me/EUEE_exam"
           target="_blank"
           rel="noreferrer"
           className="prof-tool-row"
@@ -577,7 +599,7 @@ export function ProfileClient() {
           </span>
           <span className="prof-tool-copy">
             <strong>Telegram support</strong>
-            <small>Chat with us or send feedback</small>
+            <small>@EUEE_exam · Chat with us or send feedback</small>
           </span>
           <span className="prof-tool-chevron" aria-hidden="true">›</span>
         </a>
