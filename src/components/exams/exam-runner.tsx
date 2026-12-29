@@ -206,10 +206,6 @@ export function ExamRunner({
   if (error && !questions.length && !isPaperLocked) {
     return (
       <div className="exam-screen-shell">
-        <header className="exam-topbar">
-          <Link href={backHref} className="exam-back-btn">← Back</Link>
-          <h1 className="exam-topbar-title">{examTitle}</h1>
-        </header>
         <ErrorState message={error} />
       </div>
     );
@@ -218,20 +214,6 @@ export function ExamRunner({
   if (isPaperLocked || showPaywall) {
     return (
       <div className="exam-screen-shell">
-        <header className="exam-topbar">
-          <button
-            type="button"
-            className="exam-back-btn"
-            onClick={() => {
-              if (showPaywall && !isPaperLocked) setShowPaywall(false);
-              else window.location.assign(backHref);
-            }}
-          >
-            ← Back
-          </button>
-          <h1 className="exam-topbar-title">{examTitle}</h1>
-        </header>
-
         <section className="exam-paywall-card" role="dialog" aria-label="Unlock full access">
           <span className="exam-paywall-icon" aria-hidden="true">🔒</span>
           <h2>
@@ -268,10 +250,6 @@ export function ExamRunner({
   if (!questions.length) {
     return (
       <div className="exam-screen-shell">
-        <header className="exam-topbar">
-          <Link href={backHref} className="exam-back-btn">← Back</Link>
-          <h1 className="exam-topbar-title">{examTitle}</h1>
-        </header>
         <EmptyState
           title="No questions in this exam yet"
           message={`Upload questions for ${courseName} in the Admin dashboard to populate this exam.`}
@@ -334,10 +312,6 @@ export function ExamRunner({
   if (finished) {
     return (
       <div className="exam-screen-shell">
-        <header className="exam-topbar">
-          <Link href={backHref} className="exam-back-btn">← Back</Link>
-          <h1 className="exam-topbar-title">{examTitle}</h1>
-        </header>
         <section className="exam-result-card" role="status">
           <p className="eyebrow">EXAM COMPLETED</p>
           <h2>{score.percent}% Score</h2>
@@ -383,16 +357,6 @@ export function ExamRunner({
 
   return (
     <div className="exam-screen-shell exam-runner-shell">
-      <header className="exam-topbar">
-        <Link href={backHref} className="exam-back-btn">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M19 12H5M12 19l-7-7 7-7" />
-          </svg>
-          Back
-        </Link>
-        <h1 className="exam-topbar-title">{examTitle}</h1>
-      </header>
-
       {!hasFullAccess && isTruncated ? (
         <div className="exam-free-strip">
           <span>Free preview: first {freeLimit} of {totalQuestions} questions</span>
