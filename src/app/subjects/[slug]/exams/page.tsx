@@ -9,6 +9,7 @@ import {
   type CourseTopicGroup,
   type ExamPaperGroup,
 } from "@/lib/exams";
+import { getUserAccessStatus } from "@/lib/subscription-access";
 import { isStreamSlug } from "@/lib/streams";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -34,10 +35,16 @@ async function SubjectExamsContent({ params, searchParams }: Props) {
   let papers: ExamPaperGroup[] = [];
   let topics: CourseTopicGroup[] = [];
   let totalQuestions = 0;
+  let hasFullAccess = false;
   let unavailable = false;
 
   try {
     const supabase = await createSupabaseServerClient();
+    const { data: authData } = await supabase.auth.getUser();
+    if (authData.user) {
+      const access = await getUserAccessStatus(authData.user.id);
+      hasFullAccess = access.hasFullAccess;
+    }
     const subjectResult = await supabase
       .from("subjects")
       .select("id, name, slug")
@@ -171,6 +178,7 @@ async function SubjectExamsContent({ params, searchParams }: Props) {
         papers={papers}
         topics={topics}
         totalQuestions={totalQuestions}
+        hasFullAccess={hasFullAccess}
       />
     </div>
   );

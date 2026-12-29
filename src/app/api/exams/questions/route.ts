@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/require-user";
+import { getFreePaperKeyForCourse, getUserAccessStatus } from "@/lib/subscription-access";
+import { FREE_QUESTION_LIMIT } from "@/lib/subscriptions";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -24,7 +26,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid topic_id." }, { status: 400 });
   }
 
-  const { admin } = check.context;
+  const { admin, userId } = check.context;
   const { data: subject, error: subjectError } = await admin
     .from("subjects")
     .select("id, name, slug")
@@ -36,6 +38,42 @@ export async function GET(request: Request) {
   }
   if (!subject) {
     return NextResponse.json({ error: "Course not found." }, { status: 404 });
+  }
+
+  // Enforce subscription access server-side!
+  const access = await getUserAccessStatus(userId, admin);
+  let enforceFreeLimit = false;
+
+  if (!access.hasFullAccess) {
+    if (topicId) {
+      return NextResponse.json(
+        {
+          error: "Topic exams require an active subscription. Subscribe to unlock all exams and questions.",
+          locked: true,
+          course: subject,
+        },
+        { status: 402, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const freePaper = await getFreePaperKeyForCourse(subject.id, admin);
+    const isFreePaper =
+      (examId && freePaper?.type === "exam_id" && examId === freePaper.value) ||
+      (source && source !== "__all__" && freePaper?.type === "source" && source === freePaper.value) ||
+      (!examId && (!source || source === "__all__"));
+
+    if (!isFreePaper) {
+      return NextResponse.json(
+        {
+          error: "This full exam paper is locked. Only the first 35 questions of the free preview exam are available without a subscription.",
+          locked: true,
+          course: subject,
+        },
+        { status: 402, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    enforceFreeLimit = true;
   }
 
   let query = admin
@@ -50,7 +88,7 @@ export async function GET(request: Request) {
   if (examId) {
     query = query.eq("exam_id", examId);
   } else if (source === "__all__") {
-    // Load all questions for this course.
+    // Load all questions for this course (still capped at 35 if free).
   } else if (source) {
     query = query.eq("source", source);
   } else if (topicId) {
@@ -66,7 +104,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Questions could not be loaded." }, { status: 503 });
   }
 
-  const rawRows = (rows ?? []) as unknown as {
+  const allRawRows = (rows ?? []) as unknown as {
     id: string;
     question_text: string;
     option_a: string;
@@ -83,14 +121,18 @@ export async function GET(request: Request) {
     exam_id: string | null;
   }[];
 
-  const topicIds = [...new Set(rawRows.flatMap((row) => (row.topic_id ? [row.topic_id] : [])))];
+  const totalQuestions = allRawRows.length;
+  const visibleRows = enforceFreeLimit ? allRawRows.slice(0, FREE_QUESTION_LIMIT) : allRawRows;
+  const lockedCount = Math.max(0, totalQuestions - visibleRows.length);
+
+  const topicIds = [...new Set(visibleRows.flatMap((row) => (row.topic_id ? [row.topic_id] : [])))];
   const topicNameById = new Map<string, string>();
   if (topicIds.length) {
     const { data: topics } = await admin.from("topics").select("id, name").in("id", topicIds);
     for (const t of topics ?? []) topicNameById.set(t.id, t.name);
   }
 
-  const questions = rawRows.map((row) => ({
+  const questions = visibleRows.map((row) => ({
     id: row.id,
     questionText: row.question_text,
     options: {
@@ -116,6 +158,10 @@ export async function GET(request: Request) {
     {
       course: subject,
       questions,
+      totalQuestions,
+      lockedCount,
+      freeLimit: FREE_QUESTION_LIMIT,
+      hasFullAccess: access.hasFullAccess,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

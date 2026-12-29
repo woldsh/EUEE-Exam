@@ -44,6 +44,42 @@ export type Database = {
         { id: string; user_id: string; question_id: string; created_at: string },
         { id?: string; user_id: string; question_id: string; created_at?: string }
       >;
+      subscriptions: Table<
+        {
+          id: string;
+          user_id: string;
+          subject_id: string | null;
+          plan_id: "monthly" | "quarterly" | "yearly";
+          amount_etb: number;
+          duration_days: number;
+          payment_method: "telebirr" | "cbe";
+          transaction_reference: string;
+          status: "pending" | "approved" | "rejected";
+          admin_note: string | null;
+          approved_by: string | null;
+          approved_at: string | null;
+          expires_at: string | null;
+          created_at: string;
+          updated_at: string;
+        },
+        {
+          id?: string;
+          user_id: string;
+          subject_id?: string | null;
+          plan_id: "monthly" | "quarterly" | "yearly";
+          amount_etb: number;
+          duration_days: number;
+          payment_method: "telebirr" | "cbe";
+          transaction_reference: string;
+          status?: "pending" | "approved" | "rejected";
+          admin_note?: string | null;
+          approved_by?: string | null;
+          approved_at?: string | null;
+          expires_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        }
+      >;
     };
     Views: { [_ in never]: never };
     Functions: { [_ in never]: never };

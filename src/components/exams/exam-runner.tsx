@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { MathContent } from "@/components/practice/math-content";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { formatTimerSeconds } from "@/lib/exams";
+import { FREE_QUESTION_LIMIT } from "@/lib/subscriptions";
 
 type AnswerLetter = "A" | "B" | "C" | "D";
 type ViewMode = "exam" | "answers";
@@ -41,17 +42,23 @@ export function ExamRunner({
   streamParam: string | null;
 }) {
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
+  const [totalQuestions, setTotalQuestions] = useState(0);
+  const [lockedCount, setLockedCount] = useState(0);
+  const [isPaperLocked, setIsPaperLocked] = useState(false);
   const [answersLoaded, setAnswersLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingAnswers, setLoadingAnswers] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [mode, setMode] = useState<ViewMode>("exam");
+  // In "With answers" mode, answers stay hidden for each question until the student taps "Show Answer".
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, AnswerLetter>>({});
   const [flagged, setFlagged] = useState<Record<string, boolean>>({});
   const [showGrid, setShowGrid] = useState(false);
   const [finished, setFinished] = useState(false);
+  const [showPaywall, setShowPaywall] = useState(false);
 
   // Default 3-hour timer (matching official exam screenshot).
   const [secondsLeft, setSecondsLeft] = useState(3 * 60 * 60);
@@ -74,9 +81,27 @@ export function ExamRunner({
     async function load() {
       try {
         const response = await fetch(`/api/exams/questions?${buildQuery(false)}`, { cache: "no-store" });
-        const body = (await response.json()) as { questions?: ExamQuestion[]; error?: string };
+        const body = (await response.json()) as {
+          questions?: ExamQuestion[];
+          totalQuestions?: number;
+          lockedCount?: number;
+          locked?: boolean;
+          error?: string;
+        };
+        if (response.status === 402 || body.locked) {
+          if (active) {
+            setIsPaperLocked(true);
+            setError(body.error ?? "This exam is locked. Subscribe to unlock full access.");
+          }
+          return;
+        }
         if (!response.ok) throw new Error(body.error ?? "Questions could not be loaded.");
-        if (active) setQuestions(body.questions ?? []);
+        if (active) {
+          const list = body.questions ?? [];
+          setQuestions(list);
+          setTotalQuestions(body.totalQuestions ?? list.length);
+          setLockedCount(body.lockedCount ?? 0);
+        }
       } catch (caught) {
         if (active) setError(caught instanceof Error ? caught.message : "Questions could not be loaded.");
       } finally {
@@ -89,14 +114,13 @@ export function ExamRunner({
     };
   }, [buildQuery]);
 
-  // Countdown tick in Exam mode.
   useEffect(() => {
-    if (loading || timerPaused || finished || mode === "answers") return;
+    if (loading || timerPaused || finished || showPaywall || isPaperLocked || mode === "answers") return;
     const id = window.setInterval(() => {
       setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [loading, timerPaused, finished, mode]);
+  }, [loading, timerPaused, finished, showPaywall, isPaperLocked, mode]);
 
   async function ensureAnswersLoaded(): Promise<ExamQuestion[] | null> {
     if (answersLoaded) return questions;
@@ -152,11 +176,34 @@ export function ExamRunner({
   const backHref = streamParam
     ? `/subjects/${courseSlug}/exams?stream=${encodeURIComponent(streamParam)}`
     : `/subjects/${courseSlug}/exams`;
+  const subscribeHref = `/subscribe?subject=${encodeURIComponent(courseSlug)}${streamParam ? `&stream=${encodeURIComponent(streamParam)}` : ""}`;
 
   if (loading) {
     return (
       <div className="exam-screen-shell">
         <LoadingState label="Loading exam questions…" />
+      </div>
+    );
+  }
+
+  // Locked exam paywall screen
+  if (isPaperLocked) {
+    return (
+      <div className="exam-screen-shell">
+        <header className="exam-topbar">
+          <Link href={backHref} className="exam-back-btn">← Back</Link>
+          <h1 className="exam-topbar-title">{examTitle}</h1>
+        </header>
+        <section className="sub-paywall-card" role="alert">
+          <div className="sub-paywall-icon" aria-hidden="true">🔒</div>
+          <h2>This Exam Paper Is Locked</h2>
+          <p>
+            Free accounts can practice the first <strong>{FREE_QUESTION_LIMIT} questions</strong> of the first preview exam paper. Subscribe to unlock all years, full exams, topics, and answers.
+          </p>
+          <Link href={subscribeHref} className="sub-paywall-btn">
+            Unlock Full Access →
+          </Link>
+        </section>
       </div>
     );
   }
@@ -188,19 +235,38 @@ export function ExamRunner({
     );
   }
 
-  const currentQuestion = questions[currentIndex];
-  const currentChoice = selectedAnswers[currentQuestion.id] ?? null;
-  const isFlagged = Boolean(flagged[currentQuestion.id]);
-  const showAnswers = mode === "answers";
-  const imageIsHttps = currentQuestion.imageUrl
-    ? (() => {
-        try {
-          return new URL(currentQuestion.imageUrl).protocol === "https:";
-        } catch {
-          return false;
-        }
-      })()
-    : false;
+  if (showPaywall) {
+    return (
+      <div className="exam-screen-shell">
+        <header className="exam-topbar">
+          <button type="button" className="exam-back-btn" onClick={() => setShowPaywall(false)}>
+            ← Back to Q{currentIndex + 1}
+          </button>
+          <h1 className="exam-topbar-title">{examTitle}</h1>
+        </header>
+        <section className="sub-paywall-card" role="alert">
+          <div className="sub-paywall-icon" aria-hidden="true">👑</div>
+          <h2>Free Preview Complete ({FREE_QUESTION_LIMIT} / {totalQuestions})</h2>
+          <p>
+            You finished the first <strong>{FREE_QUESTION_LIMIT} free questions</strong>. Upgrade your plan to unlock the remaining <strong>{lockedCount} questions</strong> and every past exam paper.
+          </p>
+          <Link href={subscribeHref} className="sub-paywall-btn">
+            Choose a Subscription Plan →
+          </Link>
+          <button
+            type="button"
+            className="exam-prev-btn"
+            onClick={() => {
+              setShowPaywall(false);
+              void handleFinishExam();
+            }}
+          >
+            View score for first {questions.length} questions
+          </button>
+        </section>
+      </div>
+    );
+  }
 
   if (finished) {
     return (
@@ -220,6 +286,10 @@ export function ExamRunner({
               type="button"
               className="exam-next-btn"
               onClick={() => {
+                // On post-exam review, reveal all answers so they can study immediately.
+                const allRevealed: Record<string, boolean> = {};
+                for (const q of questions) allRevealed[q.id] = true;
+                setRevealedIds(allRevealed);
                 setFinished(false);
                 setMode("answers");
                 setCurrentIndex(0);
@@ -227,12 +297,18 @@ export function ExamRunner({
             >
               Review with answers →
             </button>
+            {lockedCount > 0 ? (
+              <Link href={subscribeHref} className="sub-paywall-btn">
+                🔒 Unlock all {totalQuestions} questions →
+              </Link>
+            ) : null}
             <button
               type="button"
               className="exam-prev-btn"
               onClick={() => {
                 setFinished(false);
                 setSelectedAnswers({});
+                setRevealedIds({});
                 setMode("exam");
                 setCurrentIndex(0);
                 setSecondsLeft(3 * 60 * 60);
@@ -246,6 +322,24 @@ export function ExamRunner({
     );
   }
 
+  const currentQuestion = questions[currentIndex];
+  const currentChoice = selectedAnswers[currentQuestion.id] ?? null;
+  const isFlagged = Boolean(flagged[currentQuestion.id]);
+  const isWithAnswersMode = mode === "answers";
+  // Key change: in "With answers" mode, only reveal AFTER student clicks "Show Answer"!
+  const isAnswerRevealed = isWithAnswersMode && Boolean(revealedIds[currentQuestion.id]);
+  const imageIsHttps = currentQuestion.imageUrl
+    ? (() => {
+        try {
+          return new URL(currentQuestion.imageUrl).protocol === "https:";
+        } catch {
+          return false;
+        }
+      })()
+    : false;
+
+  const isLastAccessible = currentIndex === questions.length - 1;
+
   return (
     <div className="exam-screen-shell exam-runner-shell">
       <header className="exam-topbar">
@@ -258,14 +352,21 @@ export function ExamRunner({
         <h1 className="exam-topbar-title">{examTitle}</h1>
       </header>
 
+      {lockedCount > 0 ? (
+        <Link href={subscribeHref} className="sub-inline-banner">
+          <span>🔓 Free preview: <strong>{questions.length} of {totalQuestions}</strong> questions</span>
+          <span className="sub-inline-cta">Unlock all →</span>
+        </Link>
+      ) : null}
+
       {/* Mode toggle + Timer + Flag + Question grid */}
       <div className="exam-controls-bar">
         <div className="exam-mode-toggle" role="tablist" aria-label="Exam mode">
           <button
             type="button"
             role="tab"
-            aria-selected={!showAnswers}
-            className={`exam-mode-btn${!showAnswers ? " active" : ""}`}
+            aria-selected={!isWithAnswersMode}
+            className={`exam-mode-btn${!isWithAnswersMode ? " active" : ""}`}
             onClick={() => void switchMode("exam")}
           >
             Exam
@@ -273,8 +374,8 @@ export function ExamRunner({
           <button
             type="button"
             role="tab"
-            aria-selected={showAnswers}
-            className={`exam-mode-btn${showAnswers ? " active" : ""}`}
+            aria-selected={isWithAnswersMode}
+            className={`exam-mode-btn${isWithAnswersMode ? " active" : ""}`}
             disabled={loadingAnswers}
             onClick={() => void switchMode("answers")}
           >
@@ -352,6 +453,19 @@ export function ExamRunner({
                 </button>
               );
             })}
+            {lockedCount > 0 ? (
+              <button
+                type="button"
+                className="exam-nav-cell locked"
+                onClick={() => {
+                  setShowGrid(false);
+                  setShowPaywall(true);
+                }}
+                title="Subscribe to unlock remaining questions"
+              >
+                🔒 +{lockedCount}
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -360,7 +474,7 @@ export function ExamRunner({
       <article className="exam-question-card">
         <div className="exam-question-badges">
           <span className="exam-q-badge-primary">
-            Question {currentIndex + 1} of {questions.length}
+            Question {currentIndex + 1} of {totalQuestions}
           </span>
           <span className="exam-q-badge-year">{examTitle}</span>
           {currentQuestion.topicName ? (
@@ -386,9 +500,9 @@ export function ExamRunner({
         <div className="exam-options-list" role="radiogroup" aria-label="Answer options">
           {(["A", "B", "C", "D"] as const).map((letter) => {
             const isSelected = currentChoice === letter;
-            const isCorrect = showAnswers && currentQuestion.correctAnswer === letter;
+            const isCorrect = isAnswerRevealed && currentQuestion.correctAnswer === letter;
             const isWrongSelected =
-              showAnswers && isSelected && currentQuestion.correctAnswer !== letter;
+              isAnswerRevealed && isSelected && currentQuestion.correctAnswer !== letter;
 
             return (
               <button
@@ -396,7 +510,7 @@ export function ExamRunner({
                 role="radio"
                 aria-checked={isSelected}
                 key={letter}
-                className={`exam-option-card${isSelected && !showAnswers ? " selected" : ""}${isCorrect ? " correct" : ""}${isWrongSelected ? " wrong" : ""}`}
+                className={`exam-option-card${isSelected && !isAnswerRevealed ? " selected" : ""}${isCorrect ? " correct" : ""}${isWrongSelected ? " wrong" : ""}`}
                 onClick={() =>
                   setSelectedAnswers((prev) => ({ ...prev, [currentQuestion.id]: letter }))
                 }
@@ -416,7 +530,25 @@ export function ExamRunner({
           })}
         </div>
 
-        {showAnswers && currentQuestion.correctAnswer ? (
+        {/* Show / Hide Answer button (ONLY in "With answers" mode) */}
+        {isWithAnswersMode ? (
+          <div className="exam-show-answer-row">
+            <button
+              type="button"
+              className={`exam-show-answer-btn${isAnswerRevealed ? " revealed" : ""}`}
+              onClick={() =>
+                setRevealedIds((prev) => ({
+                  ...prev,
+                  [currentQuestion.id]: !prev[currentQuestion.id],
+                }))
+              }
+            >
+              {isAnswerRevealed ? "Hide Answer" : "👁 Show Answer"}
+            </button>
+          </div>
+        ) : null}
+
+        {isAnswerRevealed && currentQuestion.correctAnswer ? (
           <div className="exam-answer-box" role="status">
             <strong>Correct Answer: {currentQuestion.correctAnswer}</strong>
             {currentQuestion.explanation ? (
@@ -441,7 +573,7 @@ export function ExamRunner({
           ← Previous question
         </button>
 
-        {currentIndex < questions.length - 1 ? (
+        {!isLastAccessible ? (
           <button
             type="button"
             className="exam-next-btn"
@@ -449,7 +581,15 @@ export function ExamRunner({
           >
             Next question →
           </button>
-        ) : !showAnswers ? (
+        ) : lockedCount > 0 ? (
+          <button
+            type="button"
+            className="exam-next-btn is-unlock"
+            onClick={() => setShowPaywall(true)}
+          >
+            🔒 Unlock {lockedCount} more →
+          </button>
+        ) : !isWithAnswersMode ? (
           <button
             type="button"
             className="exam-next-btn is-finish"
