@@ -179,16 +179,18 @@ a { color: inherit; text-decoration: none; }
 .exam-start-btn:disabled { cursor: not-allowed; opacity: .5; box-shadow: none; }
 
 /* Screen 3: Exam & With Answers Runner */
-.exam-controls-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
-.exam-mode-toggle { display: inline-flex; flex: 1; min-width: 170px; padding: 3px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); box-shadow: var(--ref-shadow); }
-.exam-mode-btn { flex: 1; min-height: 36px; padding: 0 10px; cursor: pointer; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 750; white-space: nowrap; transition: background-color .15s, color .15s; }
+.exam-controls-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; width: 100%; overflow: visible; }
+.exam-mode-toggle { display: inline-flex; flex: 1 1 auto; min-width: 0; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--ref-shadow); }
+.exam-mode-btn { flex: 1 1 auto; min-width: 0; min-height: 32px; padding: 0 7px; cursor: pointer; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; font-weight: 750; white-space: nowrap; transition: background-color .15s, color .15s; }
 .exam-mode-btn.active { background: #1565c0; color: #fff; }
 .exam-mode-btn:disabled { opacity: .6; cursor: wait; }
-.exam-timer-pill { display: inline-flex; min-height: 40px; flex: 0 0 auto; align-items: center; gap: 6px; padding: 0 11px; cursor: pointer; border: 1.5px solid #dc2626; border-radius: 12px; background: var(--surface); color: #dc2626; font: inherit; font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.exam-timer-pill { display: inline-flex; min-height: 36px; flex: 0 0 auto; align-items: center; gap: 4px; padding: 0 8px; cursor: pointer; border: 1.5px solid #dc2626; border-radius: 11px; background: var(--surface); color: #dc2626; font: inherit; font-size: 11.5px; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.exam-timer-pill svg { width: 13px; height: 13px; flex: 0 0 13px; }
 .exam-timer-pill.paused { border-style: dashed; opacity: .75; }
-.exam-icon-btn { display: grid; width: 40px; height: 40px; flex: 0 0 40px; cursor: pointer; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ref-blue); }
+.exam-icon-btn { display: grid; width: 34px; height: 34px; flex: 0 0 34px; cursor: pointer; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ref-blue); }
+.exam-icon-btn svg, .exam-grid-btn svg { width: 16px; height: 16px; }
 .exam-icon-btn.flagged { border-color: #d97706; background: #fef3c7; color: #d97706; }
-.exam-grid-btn { display: grid; width: 40px; height: 40px; flex: 0 0 40px; cursor: pointer; place-items: center; border: 0; border-radius: 12px; background: #1565c0; color: #fff; }
+.exam-grid-btn { display: grid; width: 34px; height: 34px; flex: 0 0 34px; cursor: pointer; place-items: center; border: 0; border-radius: 10px; background: #1565c0; color: #fff; }
 
 .exam-nav-panel { padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--ref-shadow); }
 .exam-nav-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; font-size: 13px; color: var(--ink); }
@@ -438,6 +440,8 @@ a { color: inherit; text-decoration: none; }
 .admin-student-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .admin-edit-box { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border: 1px solid #bfdbfe; border-radius: 13px; background: var(--surface); }
 .admin-edit-box.is-compact { width: 100%; }
+.admin-message-box { display: grid; gap: 8px; padding: 12px; border: 1px solid #bfdbfe; border-radius: 13px; background: var(--surface); }
+.admin-message-box .admin-json-textarea { margin: 0; font-family: inherit; font-size: 13px; }
 .admin-edit-box .admin-row-actions { grid-column: 1 / -1; }
 .admin-notice.is-error { border: 1px solid #fca5a5; background: #fef2f2; color: #991b1b; }
 .admin-empty-box { margin: 12px 0 0; padding: 20px 14px; border: 1px dashed var(--line); border-radius: 13px; background: var(--paper); color: var(--muted); font-size: 12.5px; text-align: center; }

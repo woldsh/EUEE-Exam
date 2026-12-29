@@ -91,10 +91,13 @@ export function AdminDashboard() {
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [busyCourseId, setBusyCourseId] = useState<string | null>(null);
 
-  // Student search & filter
+  // Student search & filter & direct messaging
   const [studentQuery, setStudentQuery] = useState("");
   const [studentFilter, setStudentFilter] = useState<"all" | "full" | "free" | "suspended">("all");
   const [studentNotice, setStudentNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [messagingUserId, setMessagingUserId] = useState<string | null>(null);
+  const [messageDraft, setMessageDraft] = useState("");
+  const [sendingMessage, setSendingMessage] = useState(false);
 
   // Add course form state
   const [courseName, setCourseName] = useState("");
@@ -426,6 +429,38 @@ export function AdminDashboard() {
     }
   }
 
+  async function sendStudentMessage(user: AdminUser) {
+    const trimmed = messageDraft.trim();
+    if (!trimmed) {
+      setStudentNotice({ kind: "error", text: "Type a message first." });
+      return;
+    }
+    setSendingMessage(true);
+    setStudentNotice(null);
+    try {
+      const response = await fetch(`/api/admin/users/${user.id}/message`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: trimmed }),
+      });
+      const body = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(body.error ?? "Message could not be sent.");
+      setMessageDraft("");
+      setMessagingUserId(null);
+      setStudentNotice({
+        kind: "ok",
+        text: `Message sent to ${user.display_name || "student"} on Telegram!`,
+      });
+    } catch (caught) {
+      setStudentNotice({
+        kind: "error",
+        text: caught instanceof Error ? caught.message : "Message could not be sent.",
+      });
+    } finally {
+      setSendingMessage(false);
+    }
+  }
+
   const currentQuestion = preview?.questions[previewIndex] ?? null;
   const effectiveSlug =
     targetMode === "existing"
@@ -647,15 +682,62 @@ export function AdminDashboard() {
                           void loadDashboard();
                         }}
                       />
-                      <button
-                        className="admin-action admin-action-danger"
-                        type="button"
-                        disabled={busyUserId === user.id}
-                        onClick={() => void setSuspended(user)}
-                      >
-                        {busyUserId === user.id ? "Saving…" : user.is_suspended ? "Reactivate account" : "Suspend account"}
-                      </button>
+                      <div className="admin-row-actions">
+                        <button
+                          className="admin-action"
+                          type="button"
+                          onClick={() => {
+                            if (messagingUserId === user.id) {
+                              setMessagingUserId(null);
+                            } else {
+                              setMessagingUserId(user.id);
+                              setMessageDraft("");
+                            }
+                          }}
+                        >
+                          ✉ Message
+                        </button>
+                        <button
+                          className="admin-action admin-action-danger"
+                          type="button"
+                          disabled={busyUserId === user.id}
+                          onClick={() => void setSuspended(user)}
+                        >
+                          {busyUserId === user.id ? "Saving…" : user.is_suspended ? "Reactivate account" : "Suspend account"}
+                        </button>
+                      </div>
                     </div>
+
+                    {messagingUserId === user.id ? (
+                      <div className="admin-message-box">
+                        <textarea
+                          className="admin-json-textarea"
+                          rows={3}
+                          maxLength={2000}
+                          placeholder={`Write a Telegram message to ${user.display_name || "this student"}…`}
+                          value={messageDraft}
+                          onChange={(e) => setMessageDraft(e.target.value)}
+                        />
+                        <div className="admin-row-actions">
+                          <button
+                            type="button"
+                            className="admin-action admin-action-approve"
+                            disabled={sendingMessage}
+                            onClick={() => void sendStudentMessage(user)}
+                          >
+                            {sendingMessage ? "Sending…" : "Send on Telegram →"}
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-action"
+                            disabled={sendingMessage}
+                            onClick={() => setMessagingUserId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
                   </article>
                 );
               })}
