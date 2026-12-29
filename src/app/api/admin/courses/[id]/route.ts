@@ -28,7 +28,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Invalid update payload." }, { status: 400 });
   }
 
-  const updates: { name?: string; description?: string | null; stream?: "natural-science" | "social-science" | "both" } = {};
+  const updates: {
+    name?: string;
+    description?: string | null;
+    stream?: "natural-science" | "social-science" | "both";
+    image_url?: string | null;
+  } = {};
   if (body.name !== undefined) {
     if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 100) {
       return NextResponse.json({ error: "Course name must be between 1 and 100 characters." }, { status: 400 });
@@ -47,6 +52,26 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     updates.stream = body.stream;
   }
+  if (body.imageUrl !== undefined) {
+    if (body.imageUrl === null || body.imageUrl === "") {
+      updates.image_url = null;
+    } else if (typeof body.imageUrl === "string") {
+      const trimmedUrl = body.imageUrl.trim();
+      if (!trimmedUrl) {
+        updates.image_url = null;
+      } else {
+        try {
+          const parsed = new URL(trimmedUrl);
+          if (parsed.protocol !== "https:") throw new Error("Must use HTTPS");
+          updates.image_url = trimmedUrl.slice(0, 2048);
+        } catch {
+          return NextResponse.json({ error: "Image URL must be a valid https:// URL." }, { status: 400 });
+        }
+      }
+    } else {
+      return NextResponse.json({ error: "imageUrl must be a valid https:// URL or null." }, { status: 400 });
+    }
+  }
 
   if (!Object.keys(updates).length) {
     return NextResponse.json({ error: "No valid fields to update." }, { status: 400 });
@@ -56,7 +81,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .from("subjects")
     .update(updates)
     .eq("id", id)
-    .select("id, name, slug, description, stream")
+    .select("id, name, slug, description, stream, image_url")
     .maybeSingle();
 
   if (error) {

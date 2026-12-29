@@ -93,11 +93,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Description must be 400 characters or fewer." }, { status: 400 });
   }
 
+  let imageUrl: string | null = null;
+  if (typeof body.imageUrl === "string" && body.imageUrl.trim()) {
+    const trimmedUrl = body.imageUrl.trim();
+    try {
+      const parsed = new URL(trimmedUrl);
+      if (parsed.protocol !== "https:") throw new Error("Must use HTTPS");
+      imageUrl = trimmedUrl.slice(0, 2048);
+    } catch {
+      return NextResponse.json({ error: "Image URL must be a valid https:// URL." }, { status: 400 });
+    }
+  }
+
   const { admin } = check.context;
   const insertResult = await admin
     .from("subjects")
-    .insert({ name, slug: rawSlug, description, stream })
-    .select("id, name, slug, description, stream, created_at")
+    .insert({ name, slug: rawSlug, description, stream, image_url: imageUrl })
+    .select("id, name, slug, description, stream, image_url, created_at")
     .single();
 
   if (insertResult.error) {

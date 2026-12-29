@@ -11,6 +11,7 @@ import {
   parseAndNormalizeQuestions,
   type NormalizedImportQuestion,
 } from "@/lib/questions/normalize-import";
+import { getCourseCover } from "@/lib/course-images";
 import { getStreamLabel, inferStreamFromSlug, slugifyCourseName, STREAM_OPTIONS } from "@/lib/streams";
 import type { AcademicStream } from "@/lib/supabase/database.types";
 
@@ -32,6 +33,7 @@ type Subject = {
   slug: string;
   description: string | null;
   stream: AcademicStream;
+  image_url?: string | null;
   questionCount: number;
 };
 type Exam = { id: string; name: string; year: number; month: number | null; duration_minutes?: number };
@@ -105,6 +107,8 @@ export function AdminDashboard() {
   const [slugTouched, setSlugTouched] = useState(false);
   const [courseStream, setCourseStream] = useState<AcademicStream>("natural-science");
   const [courseDescription, setCourseDescription] = useState("");
+  const [courseImageUrl, setCourseImageUrl] = useState("");
+  const [imageDrafts, setImageDrafts] = useState<Record<string, string>>({});
   const [creatingCourse, setCreatingCourse] = useState(false);
   const [courseNotice, setCourseNotice] = useState<string | null>(null);
 
@@ -196,6 +200,7 @@ export function AdminDashboard() {
           slug: courseSlug.trim() || slugifyCourseName(trimmedName),
           stream: courseStream,
           description: courseDescription.trim() || null,
+          imageUrl: courseImageUrl.trim() || null,
         }),
       });
       const body = (await response.json()) as {
@@ -208,6 +213,7 @@ export function AdminDashboard() {
       setCourseSlug("");
       setSlugTouched(false);
       setCourseDescription("");
+      setCourseImageUrl("");
       setCourseNotice(
         body.warning
           ? `Added "${body.course?.name ?? trimmedName}". ${body.warning}`
@@ -254,6 +260,27 @@ export function AdminDashboard() {
       await loadDashboard();
     } catch (caught) {
       setCourseNotice(caught instanceof Error ? caught.message : "Course could not be deleted.");
+    } finally {
+      setBusyCourseId(null);
+    }
+  }
+
+  async function handleCourseImageSave(course: Subject) {
+    const nextUrl = (imageDrafts[course.id] ?? course.image_url ?? "").trim();
+    setBusyCourseId(course.id);
+    setCourseNotice(null);
+    try {
+      const response = await fetch(`/api/admin/courses/${course.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl: nextUrl || null }),
+      });
+      const body = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(body.error ?? "Course image could not be updated.");
+      setCourseNotice(nextUrl ? `Updated cover image for "${course.name}".` : `Reset "${course.name}" to auto cover image.`);
+      await loadDashboard();
+    } catch (caught) {
+      setCourseNotice(caught instanceof Error ? caught.message : "Course image could not be updated.");
     } finally {
       setBusyCourseId(null);
     }
@@ -848,6 +875,15 @@ export function AdminDashboard() {
                 onChange={(event) => setCourseDescription(event.target.value)}
               />
             </label>
+            <label className="admin-field admin-field-full">
+              <span>Cover image URL (optional — auto-assigned if left blank)</span>
+              <input
+                type="url"
+                placeholder="https://images.unsplash.com/..."
+                value={courseImageUrl}
+                onChange={(event) => setCourseImageUrl(event.target.value)}
+              />
+            </label>
             <button className="practice-primary-button admin-submit-btn" type="submit" disabled={creatingCourse}>
               {creatingCourse ? "Adding…" : "+ Add course"}
             </button>
@@ -857,14 +893,23 @@ export function AdminDashboard() {
 
           {data?.subjects.length ? (
             <div className="admin-card-list admin-courses-list">
-              {data.subjects.map((course) => (
+              {data.subjects.map((course) => {
+                const cover = getCourseCover(course.slug, course.name, course.image_url);
+                return (
                 <article className="admin-item-card" key={course.id}>
                   <div className="admin-item-head">
-                    <div>
-                      <strong>{course.name}</strong>
-                      <small>
-                        <code>{course.slug}</code> · {course.questionCount} questions
-                      </small>
+                    <div className="admin-course-lead">
+                      <span
+                        className="admin-course-thumb"
+                        style={{ backgroundImage: `url("${cover.imageUrl}")` }}
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <strong className="ref-course-title">{course.name}</strong>
+                        <small>
+                          <code>{course.slug}</code> · {course.questionCount} questions
+                        </small>
+                      </div>
                     </div>
                     <select
                       className="admin-inline-select"
@@ -879,6 +924,22 @@ export function AdminDashboard() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                  <div className="admin-course-img-row">
+                    <input
+                      type="url"
+                      placeholder="Custom https:// cover image URL (leave blank for auto)"
+                      value={imageDrafts[course.id] ?? course.image_url ?? ""}
+                      onChange={(e) => setImageDrafts((curr) => ({ ...curr, [course.id]: e.target.value }))}
+                    />
+                    <button
+                      type="button"
+                      className="admin-action admin-action-approve"
+                      disabled={busyCourseId === course.id}
+                      onClick={() => void handleCourseImageSave(course)}
+                    >
+                      Save img
+                    </button>
                   </div>
                   <div className="admin-item-actions">
                     <Link className="admin-action" href={`/subjects/${course.slug}`}>
@@ -895,7 +956,8 @@ export function AdminDashboard() {
                     </button>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <p className="admin-empty-box">No courses yet. Add your first course above or upload JSON.</p>

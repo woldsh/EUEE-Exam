@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { getCourseCover } from "@/lib/course-images";
 import type { StreamSlug } from "@/lib/streams";
 
 type Course = {
@@ -9,34 +10,9 @@ type Course = {
   name: string;
   slug: string;
   description: string | null;
+  imageUrl?: string | null;
   questionCount?: number;
 };
-
-const visuals: Record<string, { icon: string; className: string; subtitle: string }> = {
-  mathematics: { icon: "∑", className: "subject-art-math", subtitle: "Numbers, calculus & problem solving" },
-  "mathematics-social": { icon: "∑", className: "subject-art-math", subtitle: "Applied math & data reasoning" },
-  "social-mathematics": { icon: "∑", className: "subject-art-math", subtitle: "Applied math & data reasoning" },
-  physics: { icon: "⚛", className: "subject-art-physics", subtitle: "Mechanics, electricity & waves" },
-  chemistry: { icon: "⚗", className: "subject-art-chemistry", subtitle: "Matter, bonding & reactions" },
-  biology: { icon: "🧬", className: "subject-art-biology", subtitle: "Life, cells & living systems" },
-  english: { icon: "Aa", className: "subject-art-english", subtitle: "Reading, grammar & vocabulary" },
-  history: { icon: "🏛", className: "subject-art-history", subtitle: "Ethiopian & world history" },
-  geography: { icon: "🌐", className: "subject-art-geography", subtitle: "Maps, climate & human systems" },
-  economics: { icon: "📈", className: "subject-art-economics", subtitle: "Markets, growth & policy" },
-  civics: { icon: "⚖", className: "subject-art-civics", subtitle: "Ethics, law & citizenship" },
-  sat: { icon: "✦", className: "subject-art-sat", subtitle: "Verbal & quantitative aptitude" },
-  "scholastic-aptitude-test": { icon: "✦", className: "subject-art-sat", subtitle: "Verbal & quantitative aptitude" },
-};
-
-function getCourseVisual(slug: string) {
-  return (
-    visuals[slug.toLowerCase()] ?? {
-      icon: "📘",
-      className: "subject-art-default",
-      subtitle: "Practice questions & exams",
-    }
-  );
-}
 
 export function SubjectCatalog({
   subjects,
@@ -96,21 +72,25 @@ export function SubjectCatalog({
       {filtered.length ? (
         <div className="ref-card-grid">
           {filtered.map((subject) => {
-            const visual = getCourseVisual(subject.slug);
+            const cover = getCourseCover(subject.slug, subject.name, subject.imageUrl);
             const qCount = subject.questionCount ?? 0;
             const href = streamSlug
               ? `/subjects/${subject.slug}?stream=${streamSlug}`
               : `/subjects/${subject.slug}`;
             return (
-              <Link className={`ref-photo-card ref-course-card ${visual.className}`} href={href} key={subject.id}>
-                <span className="ref-course-glyph" aria-hidden="true">{visual.icon}</span>
+              <Link
+                className="ref-photo-card ref-course-card"
+                href={href}
+                key={subject.id}
+                style={{ backgroundImage: `url("${cover.imageUrl}")` }}
+              >
                 <div className="ref-photo-overlay" aria-hidden="true" />
                 <div className="ref-photo-content">
-                  <strong>{subject.name}</strong>
+                  <strong className="ref-course-title">{subject.name}</strong>
                   <span>
                     {qCount > 0
                       ? `${qCount} ${qCount === 1 ? "question" : "questions"}`
-                      : subject.description ?? visual.subtitle}
+                      : subject.description ?? cover.subtitle}
                   </span>
                 </div>
               </Link>

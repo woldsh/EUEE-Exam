@@ -8,6 +8,7 @@ export type CatalogCourse = {
   slug: string;
   description: string | null;
   stream: AcademicStream;
+  imageUrl: string | null;
   questionCount: number;
 };
 
@@ -17,6 +18,7 @@ type RawSubjectRow = {
   slug: string;
   description: string | null;
   stream?: string | null;
+  image_url?: string | null;
 };
 
 export async function loadCatalogCourses(): Promise<{ courses: CatalogCourse[]; unavailable: boolean }> {
@@ -26,21 +28,29 @@ export async function loadCatalogCourses(): Promise<{ courses: CatalogCourse[]; 
     let rows: RawSubjectRow[] | null = null;
     const withStream = await supabase
       .from("subjects")
-      .select("id, name, slug, description, stream")
+      .select("id, name, slug, description, stream, image_url")
       .order("name");
 
     if (withStream.error) {
-      if (!isMissingStreamColumnError(withStream.error)) {
+      if (!isMissingStreamColumnError(withStream.error) && !withStream.error.message?.includes("image_url")) {
         return { courses: [], unavailable: true };
       }
-      const withoutStream = await supabase
+      const withoutImage = await supabase
         .from("subjects")
-        .select("id, name, slug, description")
+        .select("id, name, slug, description, stream")
         .order("name");
-      if (withoutStream.error) {
-        return { courses: [], unavailable: true };
+      if (!withoutImage.error) {
+        rows = withoutImage.data ?? [];
+      } else {
+        const withoutStream = await supabase
+          .from("subjects")
+          .select("id, name, slug, description")
+          .order("name");
+        if (withoutStream.error) {
+          return { courses: [], unavailable: true };
+        }
+        rows = withoutStream.data ?? [];
       }
-      rows = withoutStream.data ?? [];
     } else {
       rows = withStream.data ?? [];
     }
@@ -66,6 +76,7 @@ export async function loadCatalogCourses(): Promise<{ courses: CatalogCourse[]; 
       slug: row.slug,
       description: row.description,
       stream: isAcademicStream(row.stream) ? row.stream : inferStreamFromSlug(row.slug),
+      imageUrl: row.image_url ?? null,
       questionCount: questionCounts.get(row.id) ?? 0,
     }));
 

@@ -17,8 +17,8 @@ export type Database = {
         { id: string; telegram_id: string; display_name?: string | null; username?: string | null; locale?: string | null; is_suspended?: boolean; referred_by?: string | null; created_at?: string; updated_at?: string }
       >;
       subjects: Table<
-        { id: string; name: string; slug: string; description: string | null; stream: AcademicStream; created_at: string; updated_at: string },
-        { id?: string; name: string; slug: string; description?: string | null; stream?: AcademicStream; created_at?: string; updated_at?: string }
+        { id: string; name: string; slug: string; description: string | null; stream: AcademicStream; image_url?: string | null; created_at: string; updated_at: string },
+        { id?: string; name: string; slug: string; description?: string | null; stream?: AcademicStream; image_url?: string | null; created_at?: string; updated_at?: string }
       >;
       exams: Table<
         { id: string; name: string; year: number; month: number | null; description: string | null; duration_minutes?: number; created_at: string; updated_at: string },

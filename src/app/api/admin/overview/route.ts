@@ -14,7 +14,7 @@ export async function GET() {
       .select("id, telegram_id, display_name, username, is_suspended, created_at", { count: "exact" })
       .order("created_at", { ascending: false })
       .limit(200),
-    admin.from("subjects").select("id, name, slug, description, stream").order("name"),
+    admin.from("subjects").select("id, name, slug, description, stream, image_url").order("name"),
     admin.from("exams").select("id, name, year, month, duration_minutes").order("year", { ascending: false }).order("month", { ascending: false }),
     admin.from("questions").select("id", { count: "exact", head: true }),
   ]);
