@@ -217,7 +217,7 @@ export function ProfileClient() {
   });
   const telegramShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
     referral.inviteLink,
-  )}&text=${encodeURIComponent("Prepare for Ethiopian University Entrance Exams on EUEE Ace! 🎓")}`;
+  )}&text=${encodeURIComponent("Prepare for Ethiopian University Entrance Exams on EUEE Exam! 🎓")}`;
 
   return (
     <div className="prof-shell">
@@ -590,7 +590,7 @@ export function ProfileClient() {
             </svg>
           </span>
           <span className="prof-tool-copy">
-            <strong>About EUEE Ace</strong>
+            <strong>About EUEE Exam</strong>
             <small>Learn about the learning platform</small>
           </span>
           <span className="prof-tool-chevron" aria-hidden="true">{showAbout ? "⌄" : "›"}</span>
@@ -599,7 +599,7 @@ export function ProfileClient() {
         {showAbout ? (
           <div className="prof-drawer">
             <p className="prof-about-copy">
-              <strong>EUEE Ace</strong> helps Ethiopian students prepare for Natural Science and Social Science University Entrance Exams with organized past papers, timed exam simulations, step-by-step explanations, and instant Telegram support.
+              <strong>EUEE Exam</strong> helps Ethiopian students prepare for Natural Science and Social Science University Entrance Exams with organized past papers, timed exam simulations, step-by-step explanations, and instant Telegram support.
             </p>
           </div>
         ) : null}

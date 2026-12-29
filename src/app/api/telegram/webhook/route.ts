@@ -163,7 +163,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  const refMatch = text.match(/^\/start\s+ref_(\d+)/);
+  const refMatch = text.match(/^\/start\s+(?:ref_)?(\d+)$/);
   if (refMatch) {
     const referrerTelegramId = refMatch[1];
     const currentTelegramId = String(chatId);
@@ -188,7 +188,7 @@ export async function POST(request: Request) {
 
   const telegramResponse = await telegramCall(botToken, "sendMessage", {
     chat_id: chatId,
-    text: "🎓 Welcome to EUEE Ace!\n\nYour preparation starts here. Explore Natural & Social Science streams, past EUEE exams, and build your confidence one question at a time.",
+    text: "🎓 Welcome to EUEE Exam!\n\nYour preparation starts here. Explore Natural & Social Science streams, past EUEE exams, and build your confidence one question at a time.",
     reply_markup: {
       inline_keyboard: [[{ text: "🚀 Start Preparing", web_app: { url: `${appUrl}/subjects` } }]],
     },

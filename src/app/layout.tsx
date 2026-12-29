@@ -10,7 +10,7 @@ import "./globals.css";
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
 
 export const metadata: Metadata = {
-  title: "EUEE Ace | Learn with confidence",
+  title: "EUEE Exam | Learn with confidence",
   description: "A focused study space for Ethiopian university entrance exam preparation.",
 };
 

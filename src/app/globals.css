@@ -440,7 +440,7 @@ a { color: inherit; text-decoration: none; }
   .admin-item-meta, .admin-edit-box { grid-template-columns: 1fr; }
 }
 
-/* EUEE Ace Profile Page (matching reference screenshots) */
+/* EUEE Exam Profile Page (matching reference screenshots) */
 .prof-shell { display: grid; gap: 15px; padding-bottom: 24px; }
 .prof-account-card { position: relative; overflow: hidden; padding: 22px 20px 16px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); box-shadow: var(--ref-shadow); }
 .prof-account-stripe { position: absolute; top: 0; right: 0; left: 0; height: 4px; background: linear-gradient(90deg, #1565c0, #3b82f6, #0ea5e9); }

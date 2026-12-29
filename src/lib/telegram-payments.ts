@@ -183,7 +183,7 @@ export async function notifyStudentPaymentDecision({
           "✅ <b>Payment Approved!</b>",
           `Your <b>${escapeHtml(planName)}</b> subscription is now active.`,
           expiryText ? `Full access until: <b>${escapeHtml(expiryText)}</b>` : null,
-          "Open EUEE Ace to access all exams, full questions, and answers.",
+          "Open EUEE Exam to access all exams, full questions, and answers.",
         ]
           .filter(Boolean)
           .join("\n")
@@ -203,7 +203,7 @@ export async function notifyStudentPaymentDecision({
   };
   if (action === "approve" && appUrl) {
     payload.reply_markup = {
-      inline_keyboard: [[{ text: "🚀 Open EUEE Ace", web_app: { url: `${appUrl}/subjects` } }]],
+      inline_keyboard: [[{ text: "🚀 Open EUEE Exam", web_app: { url: `${appUrl}/subjects` } }]],
     };
   }
 
@@ -391,7 +391,7 @@ export async function processSubscriptionDecision(
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 chat_id: referrer.telegram_id,
-                text: `🎉 You earned <b>ETB ${commission.toFixed(2)}</b> in your EUEE Ace referral wallet from an approved payment!`,
+                text: `🎉 You earned <b>ETB ${commission.toFixed(2)}</b> in your EUEE Exam referral wallet from an approved payment!`,
                 parse_mode: "HTML",
               }),
               cache: "no-store",

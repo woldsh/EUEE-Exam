@@ -33,9 +33,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen">
       <header className="site-header">
         <div className="header-inner">
-          <Link className="brand" href="/subjects" aria-label="EUEE Ace home">
-            <span className="brand-mark">A</span>
-            <span>EUEE<span className="brand-light"> Ace</span></span>
+          <Link className="brand" href="/subjects" aria-label="EUEE Exam home">
+            <span className="brand-mark">E</span>
+            <span>EUEE<span className="brand-light"> Exam</span></span>
           </Link>
           <Suspense fallback={<DesktopNavFallback />}>
             <DesktopNavLinks />
