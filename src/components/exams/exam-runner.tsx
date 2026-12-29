@@ -294,6 +294,35 @@ export function ExamRunner({
   const displayedTotal = isTruncated ? totalQuestions : questions.length;
   const isAtFreeLimit = isTruncated && currentIndex === questions.length - 1;
 
+  function clearCurrentChoice() {
+    setSelectedAnswers((prev) => {
+      const next = { ...prev };
+      delete next[currentQuestion.id];
+      return next;
+    });
+  }
+
+  function handleAskGpt() {
+    const promptLines = [
+      `Please solve and explain this ${courseName} (${examTitle}) multiple-choice question step by step, clearly state the correct answer, and briefly explain why the other options are incorrect:`,
+      "",
+      `Question: ${currentQuestion.questionText}`,
+      `A. ${currentQuestion.options.A}`,
+      `B. ${currentQuestion.options.B}`,
+      `C. ${currentQuestion.options.C}`,
+      `D. ${currentQuestion.options.D}`,
+    ];
+    if (currentChoice) {
+      promptLines.push("", `My selected choice: ${currentChoice}`);
+    }
+    const url = `https://chatgpt.com/?q=${encodeURIComponent(promptLines.join("\n"))}`;
+    if (window.Telegram?.WebApp?.openLink) {
+      window.Telegram.WebApp.openLink(url);
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }
+
   if (finished) {
     return (
       <div className="exam-screen-shell">
@@ -528,9 +557,36 @@ export function ExamRunner({
           })}
         </div>
 
-        {/* In "With answers" mode, answers stay hidden until user taps Show answer! */}
-        {isAnswerMode ? (
-          <div className="exam-show-answer-wrap">
+        {/* Clear choice + Ask GPT for details + Show answer */}
+        <div className="exam-question-tools">
+          {currentChoice ? (
+            <button
+              type="button"
+              className="exam-clear-choice-btn"
+              onClick={clearCurrentChoice}
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              Clear my choice
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            className="exam-ask-gpt-btn"
+            onClick={handleAskGpt}
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+              <polyline points="15 3 21 3 21 9" />
+              <line x1="10" y1="14" x2="21" y2="3" />
+            </svg>
+            Ask GPT for details
+          </button>
+
+          {isAnswerMode ? (
             <button
               type="button"
               className={`exam-show-answer-btn${isRevealed ? " is-open" : ""}`}
@@ -543,8 +599,8 @@ export function ExamRunner({
                   ? "Hide answer"
                   : "Show answer"}
             </button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
 
         {isRevealed && currentQuestion.correctAnswer ? (
           <div className="exam-answer-box" role="status">

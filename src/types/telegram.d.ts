@@ -16,6 +16,7 @@ declare global {
         };
         ready: () => void;
         expand: () => void;
+        openLink?: (url: string) => void;
       };
     };
   }

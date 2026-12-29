@@ -79,7 +79,7 @@ export function SubscribeBanner({
         </span>
         <div className="sub-banner-copy">
           <strong>Unlock Full Access!</strong>
-          <small>All exams, questions &amp; answers in one plan.</small>
+          <small>All exams &amp; answers in one plan.</small>
         </div>
         <Link href={subscribeHref} className="sub-banner-btn">
           Subscribe →
