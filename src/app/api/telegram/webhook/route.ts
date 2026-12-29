@@ -188,9 +188,12 @@ export async function POST(request: Request) {
 
   const telegramResponse = await telegramCall(botToken, "sendMessage", {
     chat_id: chatId,
-    text: "🎓 Welcome to EUEE Exam!\n\nYour preparation starts here. Explore Natural & Social Science streams, past EUEE exams, and build your confidence one question at a time.",
+    text: "🎓 Welcome to EUEE Exam!\n\nYour preparation starts here.\n\nPractice past EUEE exam questions, study by stream and topic, and test your knowledge with exam simulations.\n\nOne Goal. Focused Preparation. Your Best Result.",
     reply_markup: {
-      inline_keyboard: [[{ text: "🚀 Start Preparing", web_app: { url: `${appUrl}/subjects` } }]],
+      inline_keyboard: [
+        [{ text: "🚀 Start Preparing", web_app: { url: `${appUrl}/subjects` } }],
+        [{ text: "📢 Join Channel", url: "https://t.me/EUEEExam" }],
+      ],
     },
   });
 
