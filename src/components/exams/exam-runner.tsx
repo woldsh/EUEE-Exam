@@ -278,8 +278,9 @@ export function ExamRunner({
   const currentChoice = selectedAnswers[currentQuestion.id] ?? null;
   const isFlagged = Boolean(flagged[currentQuestion.id]);
   const isAnswerMode = mode === "answers";
-  // Answers are ONLY shown after the student explicitly clicks "Show answer"!
-  const isRevealed = isAnswerMode && Boolean(revealedIds[currentQuestion.id]);
+  // In "With answers" mode, clicking an option OR clicking "Show answer" immediately
+  // reveals Correct/Incorrect feedback and the answer explanation below.
+  const isRevealed = isAnswerMode && Boolean(revealedIds[currentQuestion.id] || currentChoice);
 
   const imageIsHttps = currentQuestion.imageUrl
     ? (() => {
@@ -300,6 +301,7 @@ export function ExamRunner({
       delete next[currentQuestion.id];
       return next;
     });
+    setRevealedIds((prev) => ({ ...prev, [currentQuestion.id]: false }));
   }
 
   function handleAskGpt() {
@@ -538,9 +540,12 @@ export function ExamRunner({
                 aria-checked={isSelected}
                 key={letter}
                 className={`exam-option-card${isSelected && !isRevealed ? " selected" : ""}${isCorrect ? " correct" : ""}${isWrongSelected ? " wrong" : ""}`}
-                onClick={() =>
-                  setSelectedAnswers((prev) => ({ ...prev, [currentQuestion.id]: letter }))
-                }
+                onClick={() => {
+                  setSelectedAnswers((prev) => ({ ...prev, [currentQuestion.id]: letter }));
+                  if (isAnswerMode) {
+                    setRevealedIds((prev) => ({ ...prev, [currentQuestion.id]: true }));
+                  }
+                }}
               >
                 <span className="exam-option-radio" aria-hidden="true" />
                 <span className="exam-option-letter">{letter.toLowerCase()}.</span>
@@ -591,7 +596,14 @@ export function ExamRunner({
               type="button"
               className={`exam-show-answer-btn${isRevealed ? " is-open" : ""}`}
               disabled={loadingAnswers}
-              onClick={() => void handleToggleShowAnswer(currentQuestion.id)}
+              onClick={() => {
+                if (isRevealed) {
+                  setRevealedIds((prev) => ({ ...prev, [currentQuestion.id]: false }));
+                  if (currentChoice) clearCurrentChoice();
+                } else {
+                  void handleToggleShowAnswer(currentQuestion.id);
+                }
+              }}
             >
               {loadingAnswers
                 ? "Loading…"
@@ -603,8 +615,23 @@ export function ExamRunner({
         </div>
 
         {isRevealed && currentQuestion.correctAnswer ? (
-          <div className="exam-answer-box" role="status">
-            <strong>Correct Answer: {currentQuestion.correctAnswer}</strong>
+          <div
+            className={`exam-answer-box${
+              currentChoice
+                ? currentChoice === currentQuestion.correctAnswer
+                  ? " is-correct"
+                  : " is-wrong"
+                : ""
+            }`}
+            role="status"
+          >
+            <strong>
+              {currentChoice
+                ? currentChoice === currentQuestion.correctAnswer
+                  ? `✓ Correct! Answer: ${currentQuestion.correctAnswer}`
+                  : `✗ Incorrect. Correct Answer: ${currentQuestion.correctAnswer}`
+                : `Correct Answer: ${currentQuestion.correctAnswer}`}
+            </strong>
             {currentQuestion.explanation ? (
               <div className="exam-answer-explanation">
                 <MathContent content={currentQuestion.explanation} />
