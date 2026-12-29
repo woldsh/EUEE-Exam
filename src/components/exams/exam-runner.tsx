@@ -657,7 +657,7 @@ export function ExamRunner({
           disabled={currentIndex === 0}
           onClick={() => setCurrentIndex((idx) => idx - 1)}
         >
-          ← Previous question
+          ← Previous
         </button>
 
         {currentIndex < questions.length - 1 ? (
