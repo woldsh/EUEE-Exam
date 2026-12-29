@@ -97,6 +97,7 @@ export function AdminDashboard() {
   const [selectedCourseSlug, setSelectedCourseSlug] = useState("");
   const [importNewCourseName, setImportNewCourseName] = useState("");
   const [importNewCourseStream, setImportNewCourseStream] = useState<AcademicStream>("social-science");
+  const [examTitle, setExamTitle] = useState("");
   const [pastedJson, setPastedJson] = useState("");
   const [readingFile, setReadingFile] = useState(false);
   const [savingImport, setSavingImport] = useState(false);
@@ -297,6 +298,9 @@ export function AdminDashboard() {
     if (!preview || preview.saved) return;
 
     const payload: Record<string, unknown> = { questions: preview.rawQuestions };
+    if (examTitle.trim()) {
+      payload.examTitle = examTitle.trim();
+    }
     if (targetMode === "existing") {
       if (!selectedCourseSlug) {
         setNotice("Select an existing course first, or switch to 'New course name'.");
@@ -334,18 +338,28 @@ export function AdminDashboard() {
       const body = (await response.json()) as {
         imported?: number;
         createdCourses?: { name: string; slug: string; stream: AcademicStream }[];
+        createdExams?: { id: string; name: string; year: number; month: number | null; count: number }[];
         targetSlug?: string | null;
         error?: string;
       };
       if (!response.ok) throw new Error(body.error ?? "Questions could not be saved.");
       const nextSlug = body.createdCourses?.[0]?.slug ?? body.targetSlug ?? null;
       const createdNames = (body.createdCourses ?? []).map((c) => `${c.name} (${getStreamLabel(c.stream)})`);
+      const examSummary = (body.createdExams ?? [])
+        .map((exam) => `"${exam.year} ${exam.name}" (${exam.count} q)`)
+        .join(", ");
       setPreview((current) => (current ? { ...current, saved: true, savedSlug: nextSlug } : current));
       setNotice(
-        createdNames.length > 0
-          ? `Created ${createdNames.join(", ")} and saved ${body.imported ?? 0} question${body.imported === 1 ? "" : "s"}!`
-          : `Saved ${body.imported ?? 0} question${body.imported === 1 ? "" : "s"} to the question bank!`,
+        [
+          examSummary
+            ? `Saved as separate exam ${examSummary}.`
+            : `Saved ${body.imported ?? 0} question${body.imported === 1 ? "" : "s"} to the question bank!`,
+          createdNames.length > 0 ? `Created course: ${createdNames.join(", ")}.` : null,
+        ]
+          .filter(Boolean)
+          .join(" "),
       );
+      setExamTitle("");
       if (body.createdCourses?.[0]) {
         setImportNewCourseName("");
         setSelectedCourseSlug(body.createdCourses[0].slug);
@@ -452,8 +466,20 @@ export function AdminDashboard() {
           </a>
         </div>
         <p className="admin-panel-copy">
-          Upload your <strong>ESSLCE / EUEE JSON</strong> file (supports <code>question</code>, <code>correctAnswer</code>, <code>subject</code>, <code>topic</code>, <code>source</code>, <code>year</code>, <code>month</code>, <code>image</code> — and the original <code>question_text</code> format). Missing courses and topics are created automatically when you click <strong>Save</strong>.
+          Upload your <strong>ESSLCE / EUEE JSON</strong> file (supports <code>question</code>, <code>correctAnswer</code>, <code>subject</code>, <code>topic</code>, <code>year</code>, <code>month</code>, <code>source</code>, <code>difficulty</code>, <code>image</code> — and the original <code>question_text</code> format). <strong>Every upload is saved as its own separate exam paper</strong> (never merged into previous uploads of the same year — duplicates auto-label as <code>Set 2</code>, <code>Set 3</code>, etc.).
         </p>
+
+        <div className="admin-target-fields">
+          <label className="admin-field">
+            <span>Exam / paper label (optional — leave blank to auto-name or number as Set 2, Set 3…)</span>
+            <input
+              type="text"
+              placeholder="e.g. ESSLCE Exam (Part 1), Morning Paper, Set 2"
+              value={examTitle}
+              onChange={(event) => setExamTitle(event.target.value)}
+            />
+          </label>
+        </div>
 
         <div className="admin-target-modes" role="radiogroup" aria-label="Course assignment mode">
           <button

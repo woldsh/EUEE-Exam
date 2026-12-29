@@ -62,11 +62,81 @@ function extractMonth(text: string): { label: string; order: number } | null {
   return null;
 }
 
+const GREGORIAN_MONTHS = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+
 export function monthNumberToName(month: number | null | undefined): string | null {
   if (!month || month < 1 || month > 12) return null;
   return new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(
     new Date(Date.UTC(2020, month - 1, 1)),
   );
+}
+
+/**
+ * Converts a Gregorian month name (e.g. "July") or numeric string ("7") to 1..12.
+ * Returns null for Ethiopian calendar months so callers can preserve the exact name in `exams.name`.
+ */
+export function monthNameToNumber(month: string | null | undefined): number | null {
+  if (!month) return null;
+  const trimmed = month.trim().toLowerCase();
+  if (/^\d{1,2}$/.test(trimmed)) {
+    const n = Number.parseInt(trimmed, 10);
+    return n >= 1 && n <= 12 ? n : null;
+  }
+  const index = GREGORIAN_MONTHS.indexOf(trimmed);
+  if (index >= 0) return index + 1;
+  // Also accept 3-letter prefixes like "jul", "jun", "sep"
+  const prefixIndex = GREGORIAN_MONTHS.findIndex((m) => trimmed.length >= 3 && m.startsWith(trimmed.slice(0, 3)));
+  return prefixIndex >= 0 ? prefixIndex + 1 : null;
+}
+
+/**
+ * Builds a clean base exam paper name (e.g. "National ESSLCE Exam" or "National EUEE Exam").
+ * If the caller passes a custom label, it is preserved cleanly.
+ */
+export function buildBaseExamName({
+  customTitle,
+  source,
+  monthLabel,
+  monthNumber,
+  courseName,
+}: {
+  customTitle?: string | null;
+  source?: string | null;
+  monthLabel?: string | null;
+  monthNumber?: number | null;
+  courseName?: string | null;
+}): string {
+  const custom = customTitle?.trim();
+  if (custom) return custom.slice(0, 120);
+
+  const src = source?.trim() ?? "";
+  let kind = "National EUEE Exam";
+  if (/esslce/i.test(src)) kind = "National ESSLCE Exam";
+  else if (/model/i.test(src)) kind = "Model Exam";
+  else if (/mock/i.test(src)) kind = "Mock Exam";
+  else if (src && !/\b(19\d{2}|20\d{2}|21\d{2})\b/.test(src)) kind = src.slice(0, 90);
+
+  // If the month is Ethiopian (not mapped to Gregorian 1..12), keep it inside the exam name.
+  if (monthLabel && !monthNumber) {
+    return `(${monthLabel}) ${kind}`.slice(0, 120);
+  }
+  if (courseName && /model|mock/i.test(kind)) {
+    return `${courseName} ${kind}`.slice(0, 120);
+  }
+  return kind;
 }
 
 /**

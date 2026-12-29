@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/require-admin";
+import { buildBaseExamName, monthNameToNumber, parseSourceMetadata } from "@/lib/exams";
 import {
   isRecord,
   MAX_IMPORT_BYTES,
@@ -17,6 +18,73 @@ import {
 import type { AcademicStream, Database } from "@/lib/supabase/database.types";
 
 type QuestionRow = Database["public"]["Tables"]["questions"]["Insert"];
+type CreatedExamSummary = { id: string; name: string; year: number; month: number | null; count: number };
+
+async function createUniqueExam(
+  admin: ReturnType<typeof requireAdmin> extends Promise<infer R>
+    ? R extends { ok: true; context: infer C }
+      ? C extends { admin: infer A }
+        ? A
+        : never
+      : never
+    : never,
+  {
+    baseName,
+    year,
+    month,
+    description,
+  }: { baseName: string; year: number; month: number | null; description: string | null },
+): Promise<{ id: string; name: string; year: number; month: number | null }> {
+  const existing = await admin
+    .from("exams")
+    .select("name, month")
+    .eq("year", year);
+
+  const takenNames = new Set<string>();
+  const targetMonthKey = month ?? 0;
+  for (const row of existing.data ?? []) {
+    if ((row.month ?? 0) === targetMonthKey) {
+      takenNames.add(row.name.trim().toLowerCase());
+    }
+  }
+
+  let candidateName = baseName.trim().slice(0, 120) || "National EUEE Exam";
+  let setNumber = 2;
+  while (takenNames.has(candidateName.toLowerCase()) && setNumber <= 500) {
+    const suffix = ` (Set ${setNumber})`;
+    candidateName = `${baseName.trim().slice(0, 120 - suffix.length)}${suffix}`;
+    setNumber += 1;
+  }
+
+  // Retry once on rare concurrent unique constraint collision.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const inserted = await admin
+      .from("exams")
+      .insert({
+        name: candidateName,
+        year,
+        month,
+        description,
+      })
+      .select("id, name, year, month")
+      .single();
+
+    if (!inserted.error && inserted.data) {
+      return inserted.data;
+    }
+    if (inserted.error?.code !== "23505") {
+      throw new Error("Could not create a separate exam paper for this upload.");
+    }
+    takenNames.add(candidateName.toLowerCase());
+    while (takenNames.has(candidateName.toLowerCase()) && setNumber <= 500) {
+      const suffix = ` (Set ${setNumber})`;
+      candidateName = `${baseName.trim().slice(0, 120 - suffix.length)}${suffix}`;
+      setNumber += 1;
+    }
+  }
+
+  throw new Error("Could not allocate a unique exam set name.");
+}
 
 export async function POST(request: Request) {
   const check = await requireAdmin();
@@ -49,6 +117,8 @@ export async function POST(request: Request) {
     wrapper && typeof wrapper.courseDescription === "string"
       ? wrapper.courseDescription.trim() || null
       : null;
+  const customExamTitle =
+    wrapper && typeof wrapper.examTitle === "string" ? wrapper.examTitle.trim() || null : null;
 
   const targetSlugOverride = overrideCourseName
     ? slugifyCourseName(overrideCourseName)
@@ -146,16 +216,113 @@ export async function POST(request: Request) {
     }
   }
 
-  // Validate explicit exam UUIDs if provided.
-  const examIds = [...new Set(normalizedQuestions.flatMap((q) => (q.examId ? [q.examId] : [])))];
-  if (examIds.length) {
-    const result = await admin.from("exams").select("id").in("id", examIds);
+  // Validate explicit exam UUIDs if provided in JSON.
+  const explicitExamIds = [...new Set(normalizedQuestions.flatMap((q) => (q.examId ? [q.examId] : [])))];
+  if (explicitExamIds.length) {
+    const result = await admin.from("exams").select("id").in("id", explicitExamIds);
     if (result.error) return NextResponse.json({ error: "Exams could not be checked." }, { status: 503 });
     const found = new Set((result.data ?? []).map((exam) => exam.id));
-    const missing = examIds.find((id) => !found.has(id));
+    const missing = explicitExamIds.find((id) => !found.has(id));
     if (missing) {
       return NextResponse.json({ error: "One or more exam_id values do not match an existing exam." }, { status: 400 });
     }
+  }
+
+  // Create a BRAND-NEW separate `public.exams` row per upload batch (grouped by course + year + month + source)
+  // so two JSON uploads with the same year (e.g., 85 + 85 questions) NEVER merge into 170!
+  const assignedExamIdByIndex = new Map<number, string>();
+  const assignedSourceByIndex = new Map<number, string>();
+  const createdExams: CreatedExamSummary[] = [];
+  const batchExamGroups = new Map<
+    string,
+    {
+      indices: number[];
+      courseName: string;
+      year: number | null;
+      monthLabel: string | null;
+      monthNumber: number | null;
+      source: string | null;
+    }
+  >();
+
+  for (const [index, question] of normalizedQuestions.entries()) {
+    if (question.examId) {
+      assignedExamIdByIndex.set(index, question.examId);
+      continue;
+    }
+    const parsedSource = question.source ? parseSourceMetadata(question.source) : null;
+    const year = question.year ?? parsedSource?.year ?? null;
+    const monthLabel = question.month ?? parsedSource?.monthLabel ?? null;
+    const monthNumber = monthNameToNumber(monthLabel);
+    const slug = resolvedTargets[index].slug;
+    const groupKey = `${slug}|${year ?? "none"}|${monthNumber ?? monthLabel ?? "none"}|${question.source ?? ""}`;
+
+    const existingGroup = batchExamGroups.get(groupKey);
+    if (existingGroup) {
+      existingGroup.indices.push(index);
+    } else {
+      batchExamGroups.set(groupKey, {
+        indices: [index],
+        courseName: resolvedTargets[index].name,
+        year,
+        monthLabel,
+        monthNumber,
+        source: question.source,
+      });
+    }
+  }
+
+  try {
+    for (const group of batchExamGroups.values()) {
+      if (group.year !== null) {
+        const baseName = buildBaseExamName({
+          customTitle: customExamTitle,
+          source: group.source,
+          monthLabel: group.monthLabel,
+          monthNumber: group.monthNumber,
+          courseName: group.courseName,
+        });
+        const createdExam = await createUniqueExam(admin, {
+          baseName,
+          year: group.year,
+          month: group.monthNumber,
+          description: `${group.indices.length} questions · ${group.courseName}${group.source ? ` · ${group.source}` : ""}`,
+        });
+        createdExams.push({ ...createdExam, count: group.indices.length });
+        for (const index of group.indices) {
+          assignedExamIdByIndex.set(index, createdExam.id);
+        }
+      } else {
+        // Fallback when JSON has no year: still ensure a unique source label per upload so sets never merge.
+        const baseSource = customExamTitle || group.source || `${group.courseName} Exam`;
+        const slug = resolvedTargets[group.indices[0]].slug;
+        const subjectId = subjectsBySlug.get(slug)!;
+        const existingSourcesRes = await admin
+          .from("questions")
+          .select("source")
+          .eq("subject_id", subjectId)
+          .is("exam_id", null)
+          .not("source", "is", null);
+
+        const usedSources = new Set(
+          (existingSourcesRes.data ?? []).map((row) => (row.source ?? "").trim().toLowerCase()),
+        );
+        let uniqueSource = baseSource.trim();
+        let setNumber = 2;
+        while (usedSources.has(uniqueSource.toLowerCase()) && setNumber <= 500) {
+          uniqueSource = `${baseSource.trim()} (Set ${setNumber})`;
+          setNumber += 1;
+        }
+        for (const index of group.indices) {
+          assignedSourceByIndex.set(index, uniqueSource);
+        }
+      }
+    }
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Could not prepare separate exam record." },
+      { status: 503 },
+    );
   }
 
   // Validate explicit topic UUIDs if provided.
@@ -178,7 +345,7 @@ export async function POST(request: Request) {
   }
 
   // Auto-resolve or create named topics from JSON "topic" string fields (e.g. "Fiscal Policy").
-  const namedTopicCache = new Map<string, string>(); // key: `${subjectId}:${topicSlug}` -> topicId
+  const namedTopicCache = new Map<string, string>();
   const neededTopicPairs = new Map<string, { subjectId: string; name: string; slug: string }>();
 
   for (const [index, question] of normalizedQuestions.entries()) {
@@ -218,17 +385,37 @@ export async function POST(request: Request) {
     }
   }
 
+  // Ensure question_number uniqueness inside each newly assigned exam_id so uploads never hit 409 conflicts.
+  const usedNumbersByExam = new Map<string, Set<number>>();
   const finalRows: QuestionRow[] = normalizedQuestions.map((question, index) => {
     const subjectId = subjectsBySlug.get(resolvedTargets[index].slug)!;
+    const examId = assignedExamIdByIndex.get(index) ?? null;
+    const finalSource = assignedSourceByIndex.get(index) ?? question.source;
+
     let topicId = question.topicId;
     if (!topicId && question.topicName) {
       const topicSlug = slugifyCourseName(question.topicName);
       if (topicSlug) topicId = namedTopicCache.get(`${subjectId}:${topicSlug}`) ?? null;
     }
 
+    let questionNumber = question.questionNumber;
+    if (examId) {
+      let used = usedNumbersByExam.get(examId);
+      if (!used) {
+        used = new Set<number>();
+        usedNumbersByExam.set(examId, used);
+      }
+      if (questionNumber === null || used.has(questionNumber)) {
+        let nextNum = 1;
+        while (used.has(nextNum)) nextNum += 1;
+        questionNumber = nextNum;
+      }
+      used.add(questionNumber);
+    }
+
     return {
       subject_id: subjectId,
-      exam_id: question.examId,
+      exam_id: examId,
       topic_id: topicId,
       question_text: question.questionText,
       option_a: question.options.A,
@@ -239,8 +426,8 @@ export async function POST(request: Request) {
       explanation: question.explanation,
       image_url: question.imageUrl,
       difficulty: question.difficulty,
-      source: question.source,
-      question_number: question.questionNumber,
+      source: finalSource,
+      question_number: questionNumber,
     };
   });
 
@@ -257,6 +444,7 @@ export async function POST(request: Request) {
       imported: data?.length ?? 0,
       createdCourse: createdCourses[0] ?? null,
       createdCourses,
+      createdExams,
       targetSlug: targetSlugOverride || (uniqueSlugs.length === 1 ? uniqueSlugs[0] : null),
     },
     { headers: { "Cache-Control": "no-store" } },

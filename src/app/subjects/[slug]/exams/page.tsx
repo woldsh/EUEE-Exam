@@ -98,12 +98,13 @@ async function SubjectExamsContent({ params, searchParams }: Props) {
             for (const exam of examResult.data ?? []) {
               const monthLabel = monthNumberToName(exam.month);
               const monthPart = monthLabel ? ` (${monthLabel})` : "";
+              const cleanName = exam.name.trim();
               collectedPapers.push({
                 key: `exam:${exam.id}`,
                 filterType: "exam_id",
                 filterValue: exam.id,
-                title: `${exam.year}${monthPart} ${exam.name}`,
-                shortLabel: `Year ${exam.year}${monthPart}`,
+                title: `${exam.year}${monthPart} ${cleanName}`,
+                shortLabel: `Year ${exam.year}${monthPart}${cleanName.includes("Set ") ? ` · ${cleanName.match(/Set \d+/)?.[0] ?? ""}` : ""}`,
                 year: exam.year,
                 monthLabel,
                 monthOrder: exam.month ?? 0,
