@@ -21,8 +21,8 @@ export type Database = {
         { id?: string; name: string; slug: string; description?: string | null; stream?: AcademicStream; created_at?: string; updated_at?: string }
       >;
       exams: Table<
-        { id: string; name: string; year: number; month: number | null; description: string | null; created_at: string; updated_at: string },
-        { id?: string; name: string; year: number; month?: number | null; description?: string | null; created_at?: string; updated_at?: string }
+        { id: string; name: string; year: number; month: number | null; description: string | null; duration_minutes?: number; created_at: string; updated_at: string },
+        { id?: string; name: string; year: number; month?: number | null; description?: string | null; duration_minutes?: number; created_at?: string; updated_at?: string }
       >;
       topics: Table<
         { id: string; subject_id: string; name: string; slug: string; description: string | null; created_at: string; updated_at: string },
@@ -129,6 +129,30 @@ export type Database = {
           reviewed_by?: string | null;
           reviewed_at?: string | null;
           created_at?: string;
+          updated_at?: string;
+        }
+      >;
+      subscription_plans: Table<
+        {
+          code: "monthly" | "quarterly" | "yearly";
+          name: string;
+          duration_label: string;
+          duration_days: number;
+          amount_etb: number;
+          billing_label: string;
+          badge: string | null;
+          sort_order: number;
+          updated_at: string;
+        },
+        {
+          code: "monthly" | "quarterly" | "yearly";
+          name: string;
+          duration_label: string;
+          duration_days: number;
+          amount_etb: number;
+          billing_label?: string;
+          badge?: string | null;
+          sort_order?: number;
           updated_at?: string;
         }
       >;

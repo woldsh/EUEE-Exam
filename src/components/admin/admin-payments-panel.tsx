@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { SUBSCRIPTION_PLANS, type PlanCode } from "@/lib/subscriptions";
+import { SUBSCRIPTION_PLANS, type PlanCode, type SubscriptionPlan } from "@/lib/subscriptions";
 
 export type SubscriptionRequestRow = {
   id: string;
@@ -45,6 +45,11 @@ export function AdminPaymentsPanel({
   const [editPlan, setEditPlan] = useState<PlanCode>("monthly");
   const [editExpiry, setEditExpiry] = useState<string>("");
 
+  // Editable subscription plan prices
+  const [plans, setPlans] = useState<SubscriptionPlan[]>([...SUBSCRIPTION_PLANS]);
+  const [savingPlanCode, setSavingPlanCode] = useState<PlanCode | null>(null);
+  const [planNotice, setPlanNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
   async function loadRequests() {
     try {
       const res = await fetch("/api/admin/subscriptions", { cache: "no-store" });
@@ -61,6 +66,12 @@ export function AdminPaymentsPanel({
 
   useEffect(() => {
     let active = true;
+    void fetch("/api/subscriptions/plans", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<{ plans?: SubscriptionPlan[] }>) : null))
+      .then((body) => {
+        if (active && body?.plans?.length) setPlans(body.plans);
+      })
+      .catch(() => undefined);
     void fetch("/api/admin/subscriptions", { cache: "no-store" })
       .then((res) =>
         res.ok
@@ -149,6 +160,37 @@ export function AdminPaymentsPanel({
     }
   }
 
+  async function handleSavePlanPrice(plan: SubscriptionPlan) {
+    setSavingPlanCode(plan.code);
+    setPlanNotice(null);
+    try {
+      const res = await fetch(`/api/admin/plans/${plan.code}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amountEtb: plan.amountEtb,
+          durationDays: plan.durationDays,
+        }),
+      });
+      const body = (await res.json()) as { error?: string; plan?: SubscriptionPlan };
+      if (!res.ok) throw new Error(body.error ?? "Could not update plan price.");
+      if (body.plan) {
+        setPlans((current) => current.map((p) => (p.code === body.plan!.code ? body.plan! : p)));
+      }
+      setPlanNotice({
+        kind: "ok",
+        text: `Updated ${plan.name} plan to ETB ${plan.amountEtb} (${plan.durationDays} days).`,
+      });
+    } catch (caught) {
+      setPlanNotice({
+        kind: "error",
+        text: caught instanceof Error ? caught.message : "Could not update plan price.",
+      });
+    } finally {
+      setSavingPlanCode(null);
+    }
+  }
+
   const pendingCount = requests.filter((r) => r.status === "pending").length;
   const approvedCount = requests.filter((r) => r.status === "approved").length;
   const rejectedCount = requests.filter((r) => r.status === "rejected").length;
@@ -178,6 +220,66 @@ export function AdminPaymentsPanel({
       <p className="admin-panel-copy">
         Approve Telebirr (<code>251 921843172</code>) or CBE (<code>1000279474493</code>) payments, edit active expiry dates, or revoke access anytime.
       </p>
+
+      {/* Editable Subscription Plan Prices */}
+      <div className="admin-price-editor">
+        <div className="admin-price-editor-head">
+          <strong>Subscription plan prices (ETB)</strong>
+          <small className="admin-muted">Changes appear immediately on the student Subscribe page.</small>
+        </div>
+        <div className="admin-price-grid">
+          {plans.map((plan) => (
+            <div className="admin-price-row" key={plan.code}>
+              <strong>{plan.name}</strong>
+              <label className="admin-price-input">
+                <span>ETB</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={100000}
+                  value={plan.amountEtb}
+                  onChange={(e) => {
+                    const val = Number.parseInt(e.target.value, 10);
+                    setPlans((curr) =>
+                      curr.map((p) => (p.code === plan.code ? { ...p, amountEtb: Number.isFinite(val) ? val : 0 } : p)),
+                    );
+                  }}
+                />
+              </label>
+              <label className="admin-price-input">
+                <span>Days</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={1825}
+                  value={plan.durationDays}
+                  onChange={(e) => {
+                    const val = Number.parseInt(e.target.value, 10);
+                    setPlans((curr) =>
+                      curr.map((p) =>
+                        p.code === plan.code ? { ...p, durationDays: Number.isFinite(val) ? val : 0 } : p,
+                      ),
+                    );
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="admin-action admin-action-approve"
+                disabled={savingPlanCode === plan.code}
+                onClick={() => void handleSavePlanPrice(plan)}
+              >
+                {savingPlanCode === plan.code ? "…" : "Save"}
+              </button>
+            </div>
+          ))}
+        </div>
+        {planNotice ? (
+          <p className={`admin-notice${planNotice.kind === "error" ? " is-error" : ""}`} role="status">
+            {planNotice.text}
+          </p>
+        ) : null}
+      </div>
 
       <div className="admin-target-modes" role="tablist" aria-label="Filter payment requests">
         {(

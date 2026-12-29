@@ -34,7 +34,7 @@ type Subject = {
   stream: AcademicStream;
   questionCount: number;
 };
-type Exam = { id: string; name: string; year: number; month: number | null };
+type Exam = { id: string; name: string; year: number; month: number | null; duration_minutes?: number };
 type DashboardData = {
   users: AdminUser[];
   totalUsers: number;
@@ -114,6 +114,10 @@ export function AdminDashboard() {
   const [importNewCourseName, setImportNewCourseName] = useState("");
   const [importNewCourseStream, setImportNewCourseStream] = useState<AcademicStream>("social-science");
   const [examTitle, setExamTitle] = useState("");
+  const [examTimerMinutes, setExamTimerMinutes] = useState("180");
+  const [examTimerDrafts, setExamTimerDrafts] = useState<Record<string, string>>({});
+  const [savingExamId, setSavingExamId] = useState<string | null>(null);
+  const [examTimerNotice, setExamTimerNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pastedJson, setPastedJson] = useState("");
   const [readingFile, setReadingFile] = useState(false);
   const [savingImport, setSavingImport] = useState(false);
@@ -332,6 +336,10 @@ export function AdminDashboard() {
 
     const payload: Record<string, unknown> = { questions: preview.rawQuestions };
     if (examTitle.trim()) payload.examTitle = examTitle.trim();
+    const parsedMins = Number.parseInt(examTimerMinutes, 10);
+    if (Number.isInteger(parsedMins) && parsedMins >= 1 && parsedMins <= 600) {
+      payload.durationMinutes = parsedMins;
+    }
 
     if (targetMode === "existing") {
       if (!selectedCourseSlug) {
@@ -400,6 +408,35 @@ export function AdminDashboard() {
       setNotice(caught instanceof Error ? caught.message : "Questions could not be saved.");
     } finally {
       setSavingImport(false);
+    }
+  }
+
+  async function saveExamTimer(exam: Exam) {
+    const rawValue = examTimerDrafts[exam.id] ?? String(exam.duration_minutes ?? 180);
+    const mins = Number.parseInt(rawValue, 10);
+    if (!Number.isInteger(mins) || mins < 1 || mins > 600) {
+      setExamTimerNotice({ kind: "error", text: "Timer must be between 1 and 600 minutes." });
+      return;
+    }
+    setSavingExamId(exam.id);
+    setExamTimerNotice(null);
+    try {
+      const res = await fetch(`/api/admin/exams/${exam.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ durationMinutes: mins }),
+      });
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(body.error ?? "Could not update exam timer.");
+      setExamTimerNotice({ kind: "ok", text: `Updated "${exam.year} ${exam.name}" timer to ${mins} minutes.` });
+      await loadDashboard();
+    } catch (caught) {
+      setExamTimerNotice({
+        kind: "error",
+        text: caught instanceof Error ? caught.message : "Could not update exam timer.",
+      });
+    } finally {
+      setSavingExamId(null);
     }
   }
 
@@ -886,14 +923,25 @@ export function AdminDashboard() {
             Every uploaded JSON creates its own <strong>separate exam paper</strong> (never merges same-year uploads). Supports both ESSLCE and original formats.
           </p>
 
-          <div className="admin-target-fields">
+          <div className="admin-target-fields admin-target-fields-2">
             <label className="admin-field">
               <span>Exam / paper label (optional)</span>
               <input
                 type="text"
-                placeholder="e.g. Morning Paper, Set 2 (leave blank to auto-number)"
+                placeholder="e.g. Morning Paper, Set 2"
                 value={examTitle}
                 onChange={(event) => setExamTitle(event.target.value)}
+              />
+            </label>
+            <label className="admin-field">
+              <span>Exam timer (minutes)</span>
+              <input
+                type="number"
+                min={1}
+                max={600}
+                placeholder="180"
+                value={examTimerMinutes}
+                onChange={(event) => setExamTimerMinutes(event.target.value)}
               />
             </label>
           </div>
@@ -1117,6 +1165,50 @@ export function AdminDashboard() {
                   Next →
                 </button>
               </div>
+            </div>
+          ) : null}
+
+          {/* Edit Timer for Any Uploaded Exam */}
+          {data?.exams.length ? (
+            <div className="admin-price-editor admin-exam-timers">
+              <div className="admin-price-editor-head">
+                <strong>Uploaded exam timers (minutes)</strong>
+                <small className="admin-muted">Edit the countdown time for any exam paper (e.g. 90 = 1h 30m, 180 = 3h).</small>
+              </div>
+              <div className="admin-price-grid">
+                {data.exams.map((exam) => (
+                  <div className="admin-price-row is-exam-row" key={exam.id}>
+                    <strong>
+                      {exam.year} {exam.name}
+                    </strong>
+                    <label className="admin-price-input">
+                      <span>Min</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={600}
+                        value={examTimerDrafts[exam.id] ?? String(exam.duration_minutes ?? 180)}
+                        onChange={(e) =>
+                          setExamTimerDrafts((curr) => ({ ...curr, [exam.id]: e.target.value }))
+                        }
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="admin-action admin-action-approve"
+                      disabled={savingExamId === exam.id}
+                      onClick={() => void saveExamTimer(exam)}
+                    >
+                      {savingExamId === exam.id ? "…" : "Save"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {examTimerNotice ? (
+                <p className={`admin-notice${examTimerNotice.kind === "error" ? " is-error" : ""}`} role="status">
+                  {examTimerNotice.text}
+                </p>
+              ) : null}
             </div>
           ) : null}
         </section>

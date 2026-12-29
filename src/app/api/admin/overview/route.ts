@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/require-admin";
+import { loadLiveSubscriptionPlans } from "@/lib/plans-server";
 import { inferStreamFromSlug, isAcademicStream, isMissingStreamColumnError } from "@/lib/streams";
 
 export async function GET() {
@@ -14,7 +15,7 @@ export async function GET() {
       .order("created_at", { ascending: false })
       .limit(200),
     admin.from("subjects").select("id, name, slug, description, stream").order("name"),
-    admin.from("exams").select("id, name, year, month").order("year", { ascending: false }).order("month", { ascending: false }),
+    admin.from("exams").select("id, name, year, month, duration_minutes").order("year", { ascending: false }).order("month", { ascending: false }),
     admin.from("questions").select("id", { count: "exact", head: true }),
   ]);
 
@@ -81,6 +82,8 @@ export async function GET() {
     }
   }
 
+  const plans = await loadLiveSubscriptionPlans(admin);
+
   return NextResponse.json(
     {
       users: usersList.map((u) => ({
@@ -94,6 +97,7 @@ export async function GET() {
         questionCount: questionCounts.get(subject.id) ?? 0,
       })),
       exams: examsResult.data ?? [],
+      plans,
       totalQuestions: questionsResult.count ?? 0,
       streamColumnReady,
     },

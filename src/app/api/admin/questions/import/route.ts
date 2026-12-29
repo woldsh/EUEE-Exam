@@ -33,7 +33,14 @@ async function createUniqueExam(
     year,
     month,
     description,
-  }: { baseName: string; year: number; month: number | null; description: string | null },
+    durationMinutes,
+  }: {
+    baseName: string;
+    year: number;
+    month: number | null;
+    description: string | null;
+    durationMinutes: number;
+  },
 ): Promise<{ id: string; name: string; year: number; month: number | null }> {
   const existing = await admin
     .from("exams")
@@ -65,8 +72,9 @@ async function createUniqueExam(
         year,
         month,
         description,
+        duration_minutes: durationMinutes,
       })
-      .select("id, name, year, month")
+      .select("id, name, year, month, duration_minutes")
       .single();
 
     if (!inserted.error && inserted.data) {
@@ -119,6 +127,9 @@ export async function POST(request: Request) {
       : null;
   const customExamTitle =
     wrapper && typeof wrapper.examTitle === "string" ? wrapper.examTitle.trim() || null : null;
+  const rawDuration = wrapper && wrapper.durationMinutes !== undefined ? Number(wrapper.durationMinutes) : 180;
+  const durationMinutes =
+    Number.isInteger(rawDuration) && rawDuration >= 1 && rawDuration <= 600 ? rawDuration : 180;
 
   const targetSlugOverride = overrideCourseName
     ? slugifyCourseName(overrideCourseName)
@@ -287,6 +298,7 @@ export async function POST(request: Request) {
           year: group.year,
           month: group.monthNumber,
           description: `${group.indices.length} questions · ${group.courseName}${group.source ? ` · ${group.source}` : ""}`,
+          durationMinutes,
         });
         createdExams.push({ ...createdExam, count: group.indices.length });
         for (const index of group.indices) {

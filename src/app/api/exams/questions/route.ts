@@ -144,6 +144,19 @@ export async function GET(request: Request) {
   const totalQuestions = totalCount ?? rawRows.length;
   const isTruncated = !access.hasFullAccess && totalQuestions > rawRows.length;
 
+  let durationMinutes = 180;
+  const resolvedExamId = examId ?? rawRows.find((r) => r.exam_id)?.exam_id ?? null;
+  if (resolvedExamId) {
+    const examMeta = await admin
+      .from("exams")
+      .select("duration_minutes")
+      .eq("id", resolvedExamId)
+      .maybeSingle();
+    if (!examMeta.error && typeof examMeta.data?.duration_minutes === "number" && examMeta.data.duration_minutes > 0) {
+      durationMinutes = examMeta.data.duration_minutes;
+    }
+  }
+
   const topicIds = [...new Set(rawRows.flatMap((row) => (row.topic_id ? [row.topic_id] : [])))];
   const topicNameById = new Map<string, string>();
   if (topicIds.length) {
@@ -179,6 +192,7 @@ export async function GET(request: Request) {
       questions,
       totalQuestions,
       freeLimit: FREE_QUESTION_LIMIT,
+      durationMinutes,
       hasFullAccess: access.hasFullAccess,
       locked: false,
       isTruncated,

@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/require-user";
-import { getPlanByCode, isMissingSubscriptionTableError, isPaymentMethod } from "@/lib/subscriptions";
+import { getLivePlanByCode } from "@/lib/plans-server";
+import { isMissingSubscriptionTableError, isPaymentMethod } from "@/lib/subscriptions";
 import { getUserAccessStatus } from "@/lib/subscriptions-server";
 import { notifyAdminsOfPaymentRequest } from "@/lib/telegram-payments";
 
@@ -80,7 +81,8 @@ export async function POST(request: Request) {
     subjectIdRaw = typeof body.subjectId === "string" ? body.subjectId.trim() : "";
   }
 
-  const plan = getPlanByCode(planCodeRaw);
+  const { admin, userId } = check.context;
+  const plan = await getLivePlanByCode(admin, planCodeRaw);
   if (!plan) {
     return NextResponse.json({ error: "Choose Monthly, Quarterly, or Yearly plan." }, { status: 400 });
   }
@@ -106,8 +108,6 @@ export async function POST(request: Request) {
     transactionRefRaw.length >= 3
       ? transactionRefRaw
       : `RECEIPT-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
-
-  const { admin, userId } = check.context;
   let subjectId: string | null = null;
   let courseName: string | null = null;
   if (subjectSlugRaw) {

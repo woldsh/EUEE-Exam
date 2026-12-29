@@ -22,6 +22,7 @@ export function SubscribeClient({
   courseName: string | null;
   streamParam: string | null;
 }) {
+  const [plans, setPlans] = useState<readonly SubscriptionPlan[]>(SUBSCRIPTION_PLANS);
   const [access, setAccess] = useState<UserAccessStatus | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("telebirr");
@@ -49,6 +50,12 @@ export function SubscribeClient({
 
   useEffect(() => {
     let active = true;
+    void fetch("/api/subscriptions/plans", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<{ plans?: SubscriptionPlan[] }>) : null))
+      .then((body) => {
+        if (active && body?.plans?.length) setPlans(body.plans);
+      })
+      .catch(() => undefined);
     void fetch("/api/subscriptions", { cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<UserAccessStatus>) : null))
       .then((body) => {
@@ -228,11 +235,11 @@ export function SubscribeClient({
               <h3>Available plans</h3>
               <p>Choose a duration, then follow the payment steps.</p>
             </div>
-            <span className="ref-header-pill">{SUBSCRIPTION_PLANS.length} plans</span>
+            <span className="ref-header-pill">{plans.length} plans</span>
           </div>
 
           <div className="sub-plans-list">
-            {SUBSCRIPTION_PLANS.map((plan) => (
+            {plans.map((plan) => (
               <article className={`sub-plan-card${plan.badge === "Popular" ? " is-popular" : ""}`} key={plan.code}>
                 <div className="sub-plan-top">
                   <h4>{plan.name}</h4>

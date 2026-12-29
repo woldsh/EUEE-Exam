@@ -28,6 +28,7 @@ type ExamResponse = {
   questions?: ExamQuestion[];
   totalQuestions?: number;
   freeLimit?: number;
+  durationMinutes?: number;
   hasFullAccess?: boolean;
   locked?: boolean;
   isTruncated?: boolean;
@@ -72,6 +73,7 @@ export function ExamRunner({
   const [showPaywall, setShowPaywall] = useState(false);
   const [finished, setFinished] = useState(false);
 
+  const [defaultDurationMinutes, setDefaultDurationMinutes] = useState(180);
   const [secondsLeft, setSecondsLeft] = useState(3 * 60 * 60);
   const [timerPaused, setTimerPaused] = useState(false);
 
@@ -98,6 +100,10 @@ export function ExamRunner({
         setQuestions(body.questions ?? []);
         setTotalQuestions(body.totalQuestions ?? body.questions?.length ?? 0);
         setFreeLimit(body.freeLimit ?? FREE_QUESTION_LIMIT);
+        if (typeof body.durationMinutes === "number" && body.durationMinutes > 0) {
+          setDefaultDurationMinutes(body.durationMinutes);
+          setSecondsLeft(body.durationMinutes * 60);
+        }
         setHasFullAccess(Boolean(body.hasFullAccess));
         setIsPaperLocked(Boolean(body.locked));
         setIsTruncated(Boolean(body.isTruncated));
@@ -364,7 +370,7 @@ export function ExamRunner({
                 setRevealedIds({});
                 setMode("exam");
                 setCurrentIndex(0);
-                setSecondsLeft(3 * 60 * 60);
+                setSecondsLeft(defaultDurationMinutes * 60);
               }}
             >
               Retake exam
