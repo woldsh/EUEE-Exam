@@ -32,6 +32,7 @@ export async function notifyAdminsOfPaymentRequest({
   paymentMethod,
   transactionReference,
   receiptFile,
+  dbSaved = true,
 }: {
   requestId: string;
   studentName: string;
@@ -43,37 +44,44 @@ export async function notifyAdminsOfPaymentRequest({
   paymentMethod: "telebirr" | "cbe";
   transactionReference: string;
   receiptFile: File | null;
+  dbSaved?: boolean;
 }): Promise<{ sentCount: number; failedCount: number; reason?: string }> {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   const adminIds = getAdminTelegramIds();
-  if (!botToken) return { sentCount: 0, failedCount: 0, reason: "Missing TELEGRAM_BOT_TOKEN" };
-  if (!adminIds.length) return { sentCount: 0, failedCount: 0, reason: "Missing TELEGRAM_ADMIN_IDS" };
+  if (!botToken) return { sentCount: 0, failedCount: 0, reason: "Missing TELEGRAM_BOT_TOKEN on server." };
+  if (!adminIds.length) return { sentCount: 0, failedCount: 0, reason: "Missing TELEGRAM_ADMIN_IDS on server." };
 
   const methodLabel = paymentMethod === "telebirr" ? "Telebirr" : "CBE";
-  const userHandle = studentUsername ? ` (@${escapeHtml(studentUsername)})` : "";
+  const usernameDisplay = studentUsername ? `@${escapeHtml(studentUsername)}` : "No Username";
   const captionLines = [
-    "💳 <b>New Payment Request</b>",
-    `👤 Student: <b>${escapeHtml(studentName)}</b>${userHandle}`,
-    `🆔 Telegram ID: <code>${escapeHtml(studentTelegramId)}</code>`,
+    "🏦 <b>NEW PAYMENT REQUEST</b>",
+    "",
+    `👤 User ID: <code>${escapeHtml(studentTelegramId)}</code>`,
+    `🗣 Name: <b>${escapeHtml(studentName)}</b>`,
+    `🔗 Username: ${usernameDisplay}`,
     courseName ? `📚 Course: ${escapeHtml(courseName)}` : null,
-    `📦 Plan: <b>${escapeHtml(planName)}</b> — <b>ETB ${amountEtb}</b>`,
+    `📦 Plan: <b>${escapeHtml(planName)}</b>`,
+    `💰 Amount: <b>${amountEtb} ETB</b>`,
     `🏦 Method: <b>${methodLabel}</b>`,
     `🧾 Reference: <code>${escapeHtml(transactionReference)}</code>`,
-    `🔑 Request ID: <code>${escapeHtml(requestId.slice(0, 8))}</code>`,
-  ].filter(Boolean);
-  const caption = captionLines.join("\n");
+    dbSaved ? `🔑 Request ID: <code>${escapeHtml(requestId.slice(0, 8))}</code>` : "⚠️ Note: Run DB migration to enable one-tap Approve",
+  ].filter((line): line is string => line !== null);
+  const caption = captionLines.join("\n").slice(0, 1024);
 
-  const replyMarkup = {
-    inline_keyboard: [
-      [
-        { text: "✅ Approve Access", callback_data: `sub:approve:${requestId}` },
-        { text: "❌ Reject", callback_data: `sub:reject:${requestId}` },
-      ],
-    ],
-  };
+  const replyMarkup = dbSaved
+    ? {
+        inline_keyboard: [
+          [
+            { text: "✅ Approve Access", callback_data: `sub:approve:${requestId}` },
+            { text: "❌ Reject", callback_data: `sub:reject:${requestId}` },
+          ],
+        ],
+      }
+    : undefined;
 
   let sentCount = 0;
   let failedCount = 0;
+  let lastReason: string | undefined;
 
   // Read image bytes once in memory (never written to disk or database).
   const photoBytes = receiptFile ? new Uint8Array(await receiptFile.arrayBuffer()) : null;
@@ -89,13 +97,32 @@ export async function notifyAdminsOfPaymentRequest({
         formData.append("photo", new Blob([photoBytes], { type: photoType }), photoName);
         formData.append("caption", caption);
         formData.append("parse_mode", "HTML");
-        formData.append("reply_markup", JSON.stringify(replyMarkup));
+        if (replyMarkup) formData.append("reply_markup", JSON.stringify(replyMarkup));
 
         response = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
           method: "POST",
           body: formData,
           cache: "no-store",
         });
+
+        // Fallback to sendDocument if Telegram rejects photo dimensions/format.
+        if (!response.ok) {
+          const errJson = (await response.json().catch(() => null)) as { description?: string } | null;
+          lastReason = errJson?.description ?? `HTTP ${response.status}`;
+
+          const docForm = new FormData();
+          docForm.append("chat_id", adminChatId);
+          docForm.append("document", new Blob([photoBytes], { type: photoType }), photoName);
+          docForm.append("caption", caption);
+          docForm.append("parse_mode", "HTML");
+          if (replyMarkup) docForm.append("reply_markup", JSON.stringify(replyMarkup));
+
+          response = await fetch(`https://api.telegram.org/bot${botToken}/sendDocument`, {
+            method: "POST",
+            body: docForm,
+            cache: "no-store",
+          });
+        }
       } else {
         response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
           method: "POST",
@@ -104,20 +131,28 @@ export async function notifyAdminsOfPaymentRequest({
             chat_id: adminChatId,
             text: caption,
             parse_mode: "HTML",
-            reply_markup: replyMarkup,
+            ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
           }),
           cache: "no-store",
         });
       }
 
-      if (response.ok) sentCount += 1;
-      else failedCount += 1;
-    } catch {
+      if (response.ok) {
+        sentCount += 1;
+      } else {
+        failedCount += 1;
+        const errJson = (await response.json().catch(() => null)) as { description?: string } | null;
+        lastReason = errJson?.description ?? `HTTP ${response.status}`;
+        console.error("Telegram payment notify failed:", lastReason);
+      }
+    } catch (err) {
       failedCount += 1;
+      lastReason = err instanceof Error ? err.message : "Network error";
+      console.error("Telegram payment notify exception:", lastReason);
     }
   }
 
-  return { sentCount, failedCount };
+  return { sentCount, failedCount, ...(sentCount === 0 && lastReason ? { reason: lastReason } : {}) };
 }
 
 /**

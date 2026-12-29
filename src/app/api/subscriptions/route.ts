@@ -89,7 +89,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Payment method must be Telebirr or CBE." }, { status: 400 });
   }
 
-  // Require at least a receipt screenshot OR a transaction reference.
   if (!receiptFile && transactionRefRaw.length < 3) {
     return NextResponse.json(
       { error: "Attach your receipt screenshot image or enter your transaction reference." },
@@ -135,7 +134,21 @@ export async function POST(request: Request) {
     .eq("id", userId)
     .maybeSingle();
 
-  // Only text metadata is stored in Supabase. The receipt image is NEVER saved to DB/Storage.
+  // Save ONLY text metadata to Supabase (never the receipt image!).
+  // If the migration hasn't been pushed yet, still forward the screenshot to the Telegram bot!
+  let savedRow: {
+    id: string;
+    plan_code: string;
+    plan_name: string;
+    amount_etb: number;
+    duration_days: number;
+    payment_method: string;
+    transaction_reference: string;
+    status: string;
+    created_at: string;
+  } | null = null;
+  let migrationMissing = false;
+
   const { data, error } = await admin
     .from("subscription_requests")
     .insert({
@@ -153,24 +166,24 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
-    if (isMissingSubscriptionTableError(error)) {
-      return NextResponse.json(
-        { error: "Subscriptions are not enabled yet. Please ask admin to run the latest database migration." },
-        { status: 503 },
-      );
-    }
     if (error.code === "23505") {
       return NextResponse.json(
         { error: "This transaction reference has already been submitted. Keep your receipt and wait for admin verification." },
         { status: 409 },
       );
     }
-    return NextResponse.json({ error: "Could not submit your payment request. Please try again." }, { status: 503 });
+    if (isMissingSubscriptionTableError(error)) {
+      migrationMissing = true;
+    } else {
+      return NextResponse.json({ error: "Could not submit your payment request. Please try again." }, { status: 503 });
+    }
+  } else {
+    savedRow = data;
   }
 
-  // Forward the receipt screenshot & inline Approve/Reject buttons straight to the admin Telegram bot chat.
+  // Always forward the receipt screenshot & details straight to the admin Telegram bot chat.
   const notifyResult = await notifyAdminsOfPaymentRequest({
-    requestId: data.id,
+    requestId: savedRow?.id ?? `TEMP-${Date.now()}`,
     studentName: studentProfile?.display_name || "Student",
     studentUsername: studentProfile?.username ?? null,
     studentTelegramId: studentProfile?.telegram_id ?? "unknown",
@@ -180,15 +193,40 @@ export async function POST(request: Request) {
     paymentMethod: paymentMethodRaw,
     transactionReference: finalReference,
     receiptFile,
+    dbSaved: Boolean(savedRow),
   });
 
-  if (receiptFile && notifyResult.sentCount === 0) {
+  if (migrationMissing) {
+    if (notifyResult.sentCount > 0) {
+      return NextResponse.json(
+        {
+          request: null,
+          sentToBot: true,
+          migrationMissing: true,
+          message:
+            "Receipt screenshot sent to admin on Telegram! (Admin: run `npx supabase db push --remote` once to also see pending requests in /admin and enable one-tap Approve.)",
+        },
+        { status: 201, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     return NextResponse.json(
       {
-        request: data,
+        error: `Database migration pending AND bot forwarding failed${
+          notifyResult.reason ? `: ${notifyResult.reason}` : "."
+        } Run npx supabase db push --remote and check TELEGRAM_BOT_TOKEN / TELEGRAM_ADMIN_IDS.`,
+      },
+      { status: 503 },
+    );
+  }
+
+  if (notifyResult.sentCount === 0) {
+    return NextResponse.json(
+      {
+        request: savedRow,
         sentToBot: false,
-        message:
-          "Request saved, but the bot could not forward the screenshot right now. Please make sure you started the bot chat and TELEGRAM_ADMIN_IDS is configured.",
+        message: `Request saved to Admin pending list, but Telegram bot could not send the screenshot${
+          notifyResult.reason ? ` (${notifyResult.reason})` : ""
+        }. Make sure admin started the bot chat and TELEGRAM_ADMIN_IDS is set.`,
       },
       { status: 201, headers: { "Cache-Control": "no-store" } },
     );
@@ -196,11 +234,11 @@ export async function POST(request: Request) {
 
   return NextResponse.json(
     {
-      request: data,
-      sentToBot: notifyResult.sentCount > 0,
+      request: savedRow,
+      sentToBot: true,
       message: receiptFile
-        ? "Receipt screenshot sent to admin on Telegram! Your full access will unlock right after approval."
-        : "Payment reference submitted! Access will activate right after admin verification.",
+        ? "Receipt screenshot sent to admin on Telegram and added to pending approvals!"
+        : "Payment reference submitted and sent to admin on Telegram!",
     },
     { status: 201, headers: { "Cache-Control": "no-store" } },
   );
