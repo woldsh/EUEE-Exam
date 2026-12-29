@@ -1,6 +1,8 @@
 import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/require-user";
+import { FREE_QUESTION_LIMIT } from "@/lib/subscriptions";
+import { getUserAccessStatus } from "@/lib/subscriptions-server";
 
 const QUESTION_COUNTS = new Set([10, 20, 50]);
 
@@ -109,7 +111,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "questionCount must be 10, 20, or 50." }, { status: 400 });
   }
 
-  const { supabase, userId } = check.context;
+  const { supabase, admin, userId } = check.context;
   const { data: subject, error: subjectError } = await supabase
     .from("subjects")
     .select("id")
@@ -118,17 +120,31 @@ export async function POST(request: Request) {
   if (subjectError) return NextResponse.json({ error: "The subject could not be loaded." }, { status: 503 });
   if (!subject) return NextResponse.json({ error: "Subject not found." }, { status: 404 });
 
+  const access = await getUserAccessStatus(admin, userId);
+
   const candidates: { id: string }[] = [];
-  for (let offset = 0; ; offset += 1_000) {
+  if (!access.hasFullAccess) {
     const { data, error } = await supabase
       .from("questions")
       .select("id")
       .eq("subject_id", subject.id)
-      .order("id")
-      .range(offset, offset + 999);
+      .order("question_number", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: true })
+      .limit(FREE_QUESTION_LIMIT);
     if (error) return NextResponse.json({ error: "Questions could not be loaded." }, { status: 503 });
     candidates.push(...(data ?? []));
-    if (!data || data.length < 1_000) break;
+  } else {
+    for (let offset = 0; ; offset += 1_000) {
+      const { data, error } = await supabase
+        .from("questions")
+        .select("id")
+        .eq("subject_id", subject.id)
+        .order("id")
+        .range(offset, offset + 999);
+      if (error) return NextResponse.json({ error: "Questions could not be loaded." }, { status: 503 });
+      candidates.push(...(data ?? []));
+      if (!data || data.length < 1_000) break;
+    }
   }
   if (!candidates.length) return NextResponse.json({ error: "No practice questions are available for this subject yet." }, { status: 404 });
 

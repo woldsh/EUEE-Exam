@@ -62,9 +62,32 @@ export async function GET() {
     if (data.length < 1_000) break;
   }
 
+  const usersList = usersResult.data ?? [];
+  const activeAccessByUser = new Map<string, { plan_name: string; expires_at: string }>();
+  if (usersList.length > 0) {
+    const subsRes = await admin
+      .from("subscription_requests")
+      .select("user_id, plan_name, expires_at")
+      .in("user_id", usersList.map((u) => u.id))
+      .eq("status", "approved")
+      .gt("expires_at", new Date().toISOString())
+      .order("expires_at", { ascending: false });
+    if (!subsRes.error) {
+      for (const row of subsRes.data ?? []) {
+        if (row.expires_at && !activeAccessByUser.has(row.user_id)) {
+          activeAccessByUser.set(row.user_id, { plan_name: row.plan_name, expires_at: row.expires_at });
+        }
+      }
+    }
+  }
+
   return NextResponse.json(
     {
-      users: usersResult.data ?? [],
+      users: usersList.map((u) => ({
+        ...u,
+        active_plan: activeAccessByUser.get(u.id)?.plan_name ?? null,
+        access_expires_at: activeAccessByUser.get(u.id)?.expires_at ?? null,
+      })),
       totalUsers: usersResult.count ?? 0,
       subjects: subjectRows.map((subject) => ({
         ...subject,

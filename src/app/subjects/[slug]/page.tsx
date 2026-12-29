@@ -2,8 +2,8 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ErrorState, LoadingState } from "@/components/ui/states";
+import { SubscribeBanner } from "@/components/subscriptions/subscribe-banner";
 import { getStreamDefinition, inferStreamFromSlug, isAcademicStream, isMissingStreamColumnError, isStreamSlug } from "@/lib/streams";
-import { getUserAccessStatus } from "@/lib/subscription-access";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 type Props = {
@@ -25,18 +25,10 @@ async function CourseHubContent({ params, searchParams }: Props) {
 
   let course: { id: string; name: string; slug: string; description: string | null; stream: string } | null = null;
   let questionCount = 0;
-  let hasFullAccess = false;
-  let activeExpiresAt: string | null = null;
   let unavailable = false;
 
   try {
     const supabase = await createSupabaseServerClient();
-    const { data: authData } = await supabase.auth.getUser();
-    if (authData.user) {
-      const access = await getUserAccessStatus(authData.user.id);
-      hasFullAccess = access.hasFullAccess;
-      activeExpiresAt = access.expiresAt;
-    }
     const withStream = await supabase
       .from("subjects")
       .select("id, name, slug, description, stream")
@@ -107,38 +99,11 @@ async function CourseHubContent({ params, searchParams }: Props) {
           <h1 className="exam-topbar-title">{course.name}</h1>
         </header>
 
-        {/* Subscription banner matching Screenshot 2 */}
-        {hasFullAccess ? (
-          <div className="sub-active-banner" role="status">
-            <span className="sub-active-icon" aria-hidden="true">✓</span>
-            <div className="sub-banner-copy">
-              <strong>Full Access Active</strong>
-              <small>
-                {activeExpiresAt
-                  ? `All exams & answers unlocked until ${new Date(activeExpiresAt).toLocaleDateString()}`
-                  : "All exams, topics & questions unlocked"}
-              </small>
-            </div>
-          </div>
-        ) : (
-          <div className="sub-promo-banner">
-            <span className="sub-promo-crown" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14" />
-              </svg>
-            </span>
-            <div className="sub-banner-copy">
-              <strong>Unlock Full Access!</strong>
-              <small>All exams, mocks &amp; full questions in one plan.</small>
-            </div>
-            <Link
-              href={`/subscribe?subject=${encodeURIComponent(course.slug)}${streamDef ? `&stream=${encodeURIComponent(streamDef.slug)}` : ""}`}
-              className="sub-promo-btn"
-            >
-              Subscribe →
-            </Link>
-          </div>
-        )}
+        <SubscribeBanner
+          courseSlug={course.slug}
+          courseName={course.name}
+          streamParam={streamDef?.slug ?? null}
+        />
 
         <section className="exam-type-section" aria-labelledby="choose-exam-type">
           <h2 id="choose-exam-type" className="exam-section-heading">

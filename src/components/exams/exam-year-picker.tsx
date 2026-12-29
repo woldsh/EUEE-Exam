@@ -2,11 +2,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { CourseTopicGroup, ExamPaperGroup } from "@/lib/exams";
 import { FREE_QUESTION_LIMIT } from "@/lib/subscriptions";
+import type { UserAccessStatus } from "@/lib/subscriptions-server";
 
 type TabMode = "year" | "topic";
+
+function LockIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" className="exam-lock-icon" aria-label="Locked">
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
+}
 
 export function ExamYearPicker({
   courseName,
@@ -15,7 +25,6 @@ export function ExamYearPicker({
   papers,
   topics,
   totalQuestions,
-  hasFullAccess,
 }: {
   courseName: string;
   courseSlug: string;
@@ -23,23 +32,38 @@ export function ExamYearPicker({
   papers: ExamPaperGroup[];
   topics: CourseTopicGroup[];
   totalQuestions: number;
-  hasFullAccess: boolean;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<TabMode>("year");
   const [selectedPaperKey, setSelectedPaperKey] = useState<string>(papers[0]?.key ?? "");
   const [selectedTopicId, setSelectedTopicId] = useState<string>(topics[0]?.id ?? "");
+  const [hasFullAccess, setHasFullAccess] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/subscriptions", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<UserAccessStatus>) : null))
+      .then((body) => {
+        if (active && body) setHasFullAccess(Boolean(body.hasFullAccess));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const streamSuffix = streamParam ? `&stream=${encodeURIComponent(streamParam)}` : "";
   const backHref = streamParam
     ? `/subjects/${courseSlug}?stream=${encodeURIComponent(streamParam)}`
     : `/subjects/${courseSlug}`;
-  const subscribeHref = `/subscribe?subject=${encodeURIComponent(courseSlug)}${streamParam ? `&stream=${encodeURIComponent(streamParam)}` : ""}`;
+  const subscribeHref = `/subscribe?course=${encodeURIComponent(courseSlug)}${streamSuffix}`;
 
-  const selectedIndex = papers.findIndex((paper) => paper.key === selectedPaperKey);
-  const selectedPaper = selectedIndex >= 0 ? papers[selectedIndex] : null;
-  const isSelectedPaperLocked = !hasFullAccess && selectedIndex > 0;
+  const selectedPaperIndex = papers.findIndex((paper) => paper.key === selectedPaperKey);
+  const selectedPaper = selectedPaperIndex >= 0 ? papers[selectedPaperIndex] : null;
   const selectedTopic = topics.find((topic) => topic.id === selectedTopicId) ?? null;
+
+  const isSelectedPaperLocked = !hasFullAccess && selectedPaperIndex > 0;
+  const isSelectedTopicLocked = !hasFullAccess && tab === "topic";
 
   function handleStart() {
     if (tab === "year") {
@@ -62,11 +86,10 @@ export function ExamYearPicker({
       return;
     }
 
-    if (!hasFullAccess) {
+    if (isSelectedTopicLocked) {
       router.push(subscribeHref);
       return;
     }
-
     if (selectedTopic) {
       router.push(
         `/subjects/${courseSlug}/exam?topic_id=${encodeURIComponent(selectedTopic.id)}&title=${encodeURIComponent(selectedTopic.name)}${streamSuffix}`,
@@ -124,8 +147,8 @@ export function ExamYearPicker({
             <div className="exam-year-list" role="radiogroup" aria-label="Select exam year">
               {papers.map((paper, index) => {
                 const selected = paper.key === selectedPaperKey;
-                const isFreeCard = !hasFullAccess && index === 0;
-                const isLockedCard = !hasFullAccess && index > 0;
+                const isFreeFirst = index === 0;
+                const isLocked = !hasFullAccess && !isFreeFirst;
                 const freeShown = Math.min(FREE_QUESTION_LIMIT, paper.questionCount);
 
                 return (
@@ -134,7 +157,7 @@ export function ExamYearPicker({
                     role="radio"
                     aria-checked={selected}
                     key={paper.key}
-                    className={`exam-year-card${isFreeCard ? " is-free" : ""}${isLockedCard ? " is-locked" : ""}${selected ? " selected" : ""}`}
+                    className={`exam-year-card${isLocked ? " is-locked" : " is-free"}${selected ? " selected" : ""}`}
                     onClick={() => setSelectedPaperKey(paper.key)}
                   >
                     <span className="exam-year-icon" aria-hidden="true">
@@ -145,22 +168,19 @@ export function ExamYearPicker({
                     </span>
                     <span className="exam-year-copy">
                       <strong>{paper.title}</strong>
-                      {isFreeCard ? (
-                        <small className="exam-free-text">
-                          {paper.questionCount > FREE_QUESTION_LIMIT
+                      <small>
+                        {hasFullAccess ? (
+                          `${paper.questionCount} ${paper.questionCount === 1 ? "Question" : "Questions"} Available`
+                        ) : isFreeFirst ? (
+                          paper.questionCount > FREE_QUESTION_LIMIT
                             ? `${freeShown} free of ${paper.questionCount} questions`
-                            : `${paper.questionCount} free questions`}
-                        </small>
-                      ) : isLockedCard ? (
-                        <small className="exam-locked-text">
-                          {paper.questionCount} {paper.questionCount === 1 ? "Question" : "Questions"} Available
-                          <span className="exam-lock-icon" aria-label="Locked"> 🔒</span>
-                        </small>
-                      ) : (
-                        <small>
-                          {paper.questionCount} {paper.questionCount === 1 ? "Question" : "Questions"} Available
-                        </small>
-                      )}
+                            : `${paper.questionCount} free ${paper.questionCount === 1 ? "question" : "questions"}`
+                        ) : (
+                          <span className="exam-locked-meta">
+                            {paper.questionCount} {paper.questionCount === 1 ? "Question" : "Questions"} Available <LockIcon />
+                          </span>
+                        )}
+                      </small>
                     </span>
                     <span className={`exam-radio-dot${selected ? " selected" : ""}`} aria-hidden="true" />
                   </button>
@@ -176,14 +196,14 @@ export function ExamYearPicker({
           <div className="exam-year-list" role="radiogroup" aria-label="Select topic">
             {topics.map((topic) => {
               const selected = topic.id === selectedTopicId;
-              const isLockedCard = !hasFullAccess;
+              const isLocked = !hasFullAccess;
               return (
                 <button
                   type="button"
                   role="radio"
                   aria-checked={selected}
                   key={topic.id}
-                  className={`exam-year-card${isLockedCard ? " is-locked" : ""}${selected ? " selected" : ""}`}
+                  className={`exam-year-card${isLocked ? " is-locked" : " is-free"}${selected ? " selected" : ""}`}
                   onClick={() => setSelectedTopicId(topic.id)}
                 >
                   <span className="exam-year-icon is-topic" aria-hidden="true">
@@ -194,9 +214,14 @@ export function ExamYearPicker({
                   </span>
                   <span className="exam-year-copy">
                     <strong>{topic.name}</strong>
-                    <small className={isLockedCard ? "exam-locked-text" : undefined}>
-                      {topic.questionCount} {topic.questionCount === 1 ? "Question" : "Questions"} Available
-                      {isLockedCard ? <span className="exam-lock-icon" aria-label="Locked"> 🔒</span> : null}
+                    <small>
+                      {isLocked ? (
+                        <span className="exam-locked-meta">
+                          {topic.questionCount} {topic.questionCount === 1 ? "Question" : "Questions"} Available <LockIcon />
+                        </span>
+                      ) : (
+                        `${topic.questionCount} ${topic.questionCount === 1 ? "Question" : "Questions"} Available`
+                      )}
                     </small>
                   </span>
                   <span className={`exam-radio-dot${selected ? " selected" : ""}`} aria-hidden="true" />
@@ -214,16 +239,14 @@ export function ExamYearPicker({
       <div className="exam-sticky-cta">
         <button
           type="button"
-          className={`exam-start-btn${(tab === "year" && isSelectedPaperLocked) || (tab === "topic" && !hasFullAccess) ? " is-locked-cta" : ""}`}
+          className={`exam-start-btn${isSelectedPaperLocked || isSelectedTopicLocked ? " is-upgrade" : ""}`}
           disabled={!canStart}
           onClick={handleStart}
         >
-          {tab === "year"
-            ? isSelectedPaperLocked
-              ? "🔒 Unlock Full Exam Access →"
-              : "Start Official EUEE Exam →"
-            : !hasFullAccess
-              ? "🔒 Subscribe to Unlock Topics →"
+          {isSelectedPaperLocked || isSelectedTopicLocked
+            ? "🔒 Unlock Full Access — Subscribe →"
+            : tab === "year"
+              ? "Start Official EUEE Exam →"
               : "Start Topic Exam →"}
         </button>
       </div>

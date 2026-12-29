@@ -1,11 +1,11 @@
 import { Suspense } from "react";
-import { SubscriptionFlow } from "@/components/subscribe/subscription-flow";
+import { SubscribeClient } from "@/components/subscriptions/subscribe-client";
 import { LoadingState } from "@/components/ui/states";
 import { isStreamSlug } from "@/lib/streams";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 type Props = {
-  searchParams: Promise<{ subject?: string; stream?: string }>;
+  searchParams: Promise<{ course?: string; stream?: string }>;
 };
 
 export default function SubscribePage({ searchParams }: Props) {
@@ -17,34 +17,30 @@ export default function SubscribePage({ searchParams }: Props) {
 }
 
 async function SubscribeContent({ searchParams }: Props) {
-  const { subject: subjectSlug, stream } = await searchParams;
-  const validStream = stream && isStreamSlug(stream) ? stream : null;
+  const { course: courseSlugRaw, stream: streamParam } = await searchParams;
+  const courseSlug = courseSlugRaw?.trim().toLowerCase() || null;
+  const validStream = streamParam && isStreamSlug(streamParam) ? streamParam : null;
 
   let courseName: string | null = null;
-  let courseSlug: string | null = null;
-
-  if (subjectSlug) {
+  if (courseSlug) {
     try {
       const supabase = await createSupabaseServerClient();
       const { data } = await supabase
         .from("subjects")
-        .select("name, slug")
-        .eq("slug", subjectSlug.trim().toLowerCase())
+        .select("name")
+        .eq("slug", courseSlug)
         .maybeSingle();
-      if (data) {
-        courseName = data.name;
-        courseSlug = data.slug;
-      }
+      courseName = data?.name ?? null;
     } catch {
-      // Fall back to generic "Full Access" title.
+      courseName = null;
     }
   }
 
   return (
     <div className="page-wrap ref-page-wrap">
-      <SubscriptionFlow
-        courseName={courseName}
+      <SubscribeClient
         courseSlug={courseSlug}
+        courseName={courseName}
         streamParam={validStream}
       />
     </div>

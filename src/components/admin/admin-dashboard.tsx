@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { MathContent } from "@/components/practice/math-content";
+import { AdminGrantAccessControl, AdminPaymentsPanel } from "@/components/admin/admin-payments-panel";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import {
   MAX_IMPORT_BYTES,
@@ -20,6 +21,8 @@ type AdminUser = {
   username: string | null;
   is_suspended: boolean;
   created_at: string;
+  active_plan?: string | null;
+  access_expires_at?: string | null;
 };
 type Subject = {
   id: string;
@@ -37,22 +40,6 @@ type DashboardData = {
   exams: Exam[];
   totalQuestions: number;
   streamColumnReady?: boolean;
-};
-type AdminSubscription = {
-  id: string;
-  user_id: string;
-  plan_id: "monthly" | "quarterly" | "yearly";
-  amount_etb: number;
-  duration_days: number;
-  payment_method: "telebirr" | "cbe";
-  transaction_reference: string;
-  status: "pending" | "approved" | "rejected";
-  admin_note: string | null;
-  approved_at: string | null;
-  expires_at: string | null;
-  created_at: string;
-  user: { id: string; display_name: string | null; username: string | null; telegram_id: string } | null;
-  subject: { id: string; name: string; slug: string } | null;
 };
 type ImportPreview = {
   rawQuestions: unknown[];
@@ -95,10 +82,6 @@ async function fetchDashboard(): Promise<DashboardData> {
 
 export function AdminDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
-  const [subscriptions, setSubscriptions] = useState<AdminSubscription[]>([]);
-  const [subsTableReady, setSubsTableReady] = useState(true);
-  const [busySubId, setBusySubId] = useState<string | null>(null);
-  const [subNotice, setSubNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [busyCourseId, setBusyCourseId] = useState<string | null>(null);
@@ -125,18 +108,6 @@ export function AdminDashboard() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [previewIndex, setPreviewIndex] = useState(0);
 
-  async function loadSubscriptions() {
-    try {
-      const response = await fetch("/api/admin/subscriptions", { cache: "no-store" });
-      if (!response.ok) return;
-      const body = (await response.json()) as { subscriptions: AdminSubscription[]; tableReady: boolean };
-      setSubscriptions(body.subscriptions ?? []);
-      setSubsTableReady(body.tableReady);
-    } catch {
-      // Ignore transient error.
-    }
-  }
-
   async function loadDashboard() {
     try {
       const next = await fetchDashboard();
@@ -146,7 +117,6 @@ export function AdminDashboard() {
         if (current && next.subjects.some((s) => s.slug === current)) return current;
         return next.subjects[0]?.slug ?? "";
       });
-      await loadSubscriptions();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Dashboard data could not be loaded.");
     }
@@ -166,45 +136,10 @@ export function AdminDashboard() {
       .catch((caught: unknown) => {
         if (active) setError(caught instanceof Error ? caught.message : "Dashboard data could not be loaded.");
       });
-    void fetch("/api/admin/subscriptions", { cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok || !active) return;
-        const body = (await res.json()) as { subscriptions: AdminSubscription[]; tableReady: boolean };
-        if (!active) return;
-        setSubscriptions(body.subscriptions ?? []);
-        setSubsTableReady(body.tableReady);
-      })
-      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
-
-  async function handleSubscriptionAction(sub: AdminSubscription, action: "approve" | "reject" | "revoke") {
-    setBusySubId(sub.id);
-    setSubNotice(null);
-    try {
-      const response = await fetch(`/api/admin/subscriptions/${sub.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      const body = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Subscription could not be updated.");
-      setSubNotice(
-        action === "approve"
-          ? `Approved ${sub.user?.display_name ?? "student"} — full access unlocked!`
-          : action === "revoke"
-            ? `Revoked access for ${sub.user?.display_name ?? "student"}.`
-            : `Rejected request ${sub.transaction_reference}.`,
-      );
-      await loadSubscriptions();
-    } catch (caught) {
-      setSubNotice(caught instanceof Error ? caught.message : "Subscription could not be updated.");
-    } finally {
-      setBusySubId(null);
-    }
-  }
 
   async function handleCreateCourse(event: React.FormEvent) {
     event.preventDefault();
@@ -940,106 +875,8 @@ export function AdminDashboard() {
         )}
       </section>
 
-      {/* Subscriptions & Payment Verification */}
-      <section className="admin-panel" aria-labelledby="subscriptions-title">
-        <div className="admin-panel-heading">
-          <div>
-            <p className="eyebrow">PAYMENTS &amp; ACCESS</p>
-            <h2 id="subscriptions-title">Subscription requests</h2>
-          </div>
-          <span className="admin-muted">
-            {subscriptions.filter((s) => s.status === "pending").length} pending
-          </span>
-        </div>
-
-        {!subsTableReady ? (
-          <div className="admin-warning" role="alert">
-            <strong>Subscription migration pending:</strong> Run <code>npx supabase db push --remote</code> to create the <code>subscriptions</code> table for Telebirr/CBE approvals.
-          </div>
-        ) : null}
-
-        {subNotice ? <p className="admin-notice" role="status">{subNotice}</p> : null}
-
-        {subscriptions.length > 0 ? (
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Student</th>
-                  <th>Plan</th>
-                  <th>Payment &amp; Ref</th>
-                  <th>Status</th>
-                  <th>Expiry</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {subscriptions.map((sub) => {
-                  const isExpired =
-                    sub.status === "approved" && sub.expires_at && sub.expires_at <= new Date().toISOString();
-                  return (
-                    <tr key={sub.id}>
-                      <td>
-                        <strong>{sub.user?.display_name || "Student"}</strong>
-                        <small>{sub.user?.username ? `@${sub.user.username}` : sub.user?.telegram_id ?? ""}</small>
-                      </td>
-                      <td>
-                        <strong>{sub.plan_id}</strong>
-                        <small>ETB {sub.amount_etb}</small>
-                      </td>
-                      <td>
-                        <strong>{sub.payment_method.toUpperCase()}</strong>
-                        <small>{sub.transaction_reference}</small>
-                      </td>
-                      <td>
-                        <span className={`sub-status-badge status-${isExpired ? "expired" : sub.status}`}>
-                          {isExpired ? "Expired" : sub.status}
-                        </span>
-                      </td>
-                      <td>{sub.expires_at ? new Date(sub.expires_at).toLocaleDateString() : "—"}</td>
-                      <td>
-                        <div className="admin-row-actions">
-                          {sub.status !== "approved" ? (
-                            <button
-                              type="button"
-                              className="admin-action admin-action-approve"
-                              disabled={busySubId === sub.id}
-                              onClick={() => void handleSubscriptionAction(sub, "approve")}
-                            >
-                              {busySubId === sub.id ? "…" : "Approve"}
-                            </button>
-                          ) : null}
-                          {sub.status === "pending" ? (
-                            <button
-                              type="button"
-                              className="admin-action admin-action-danger"
-                              disabled={busySubId === sub.id}
-                              onClick={() => void handleSubscriptionAction(sub, "reject")}
-                            >
-                              Reject
-                            </button>
-                          ) : sub.status === "approved" && !isExpired ? (
-                            <button
-                              type="button"
-                              className="admin-action admin-action-danger"
-                              disabled={busySubId === sub.id}
-                              onClick={() => void handleSubscriptionAction(sub, "revoke")}
-                            >
-                              Revoke
-                            </button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="admin-panel-copy">No subscription payment requests yet.</p>
-        )}
-      </section>
+      {/* Payment Approvals & Subscription Management */}
+      <AdminPaymentsPanel onAccessChanged={() => void loadDashboard()} />
 
       {/* Signed-in Students */}
       <section className="admin-panel" aria-labelledby="users-title">
@@ -1059,9 +896,9 @@ export function AdminDashboard() {
                 <tr>
                   <th>Student</th>
                   <th>Telegram ID</th>
-                  <th>Joined</th>
+                  <th>Full Access</th>
                   <th>Status</th>
-                  <th>Access</th>
+                  <th>Account</th>
                 </tr>
               </thead>
               <tbody>
@@ -1072,7 +909,17 @@ export function AdminDashboard() {
                       <small>{user.username ? `@${user.username}` : "No username"}</small>
                     </td>
                     <td>{user.telegram_id}</td>
-                    <td>{new Date(user.created_at).toLocaleDateString()}</td>
+                    <td>
+                      <AdminGrantAccessControl
+                        userId={user.id}
+                        activePlan={user.active_plan ?? null}
+                        accessExpiresAt={user.access_expires_at ?? null}
+                        onUpdated={(msg) => {
+                          setNotice(msg);
+                          void loadDashboard();
+                        }}
+                      />
+                    </td>
                     <td>
                       <span className={`admin-status ${user.is_suspended ? "suspended" : "active"}`}>
                         {user.is_suspended ? "Suspended" : "Active"}

@@ -44,20 +44,22 @@ export type Database = {
         { id: string; user_id: string; question_id: string; created_at: string },
         { id?: string; user_id: string; question_id: string; created_at?: string }
       >;
-      subscriptions: Table<
+      subscription_requests: Table<
         {
           id: string;
           user_id: string;
           subject_id: string | null;
-          plan_id: "monthly" | "quarterly" | "yearly";
+          plan_code: "monthly" | "quarterly" | "yearly";
+          plan_name: string;
           amount_etb: number;
           duration_days: number;
           payment_method: "telebirr" | "cbe";
           transaction_reference: string;
           status: "pending" | "approved" | "rejected";
           admin_note: string | null;
-          approved_by: string | null;
-          approved_at: string | null;
+          reviewed_by: string | null;
+          reviewed_at: string | null;
+          starts_at: string | null;
           expires_at: string | null;
           created_at: string;
           updated_at: string;
@@ -66,15 +68,17 @@ export type Database = {
           id?: string;
           user_id: string;
           subject_id?: string | null;
-          plan_id: "monthly" | "quarterly" | "yearly";
+          plan_code: "monthly" | "quarterly" | "yearly";
+          plan_name: string;
           amount_etb: number;
           duration_days: number;
           payment_method: "telebirr" | "cbe";
           transaction_reference: string;
           status?: "pending" | "approved" | "rejected";
           admin_note?: string | null;
-          approved_by?: string | null;
-          approved_at?: string | null;
+          reviewed_by?: string | null;
+          reviewed_at?: string | null;
+          starts_at?: string | null;
           expires_at?: string | null;
           created_at?: string;
           updated_at?: string;

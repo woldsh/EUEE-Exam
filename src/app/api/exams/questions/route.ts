@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/require-user";
-import { getFreePaperKeyForCourse, getUserAccessStatus } from "@/lib/subscription-access";
+import { loadCourseExamGroups } from "@/lib/exam-groups-server";
 import { FREE_QUESTION_LIMIT } from "@/lib/subscriptions";
+import { getUserAccessStatus } from "@/lib/subscriptions-server";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -40,40 +41,57 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Course not found." }, { status: 404 });
   }
 
-  // Enforce subscription access server-side!
-  const access = await getUserAccessStatus(userId, admin);
-  let enforceFreeLimit = false;
+  const access = await getUserAccessStatus(admin, userId);
 
+  // Enforce locked papers server-side for users without active subscription / admin access.
   if (!access.hasFullAccess) {
     if (topicId) {
       return NextResponse.json(
         {
-          error: "Topic exams require an active subscription. Subscribe to unlock all exams and questions.",
-          locked: true,
           course: subject,
+          questions: [],
+          totalQuestions: 0,
+          freeLimit: FREE_QUESTION_LIMIT,
+          hasFullAccess: false,
+          locked: true,
+          isTruncated: false,
         },
-        { status: 402, headers: { "Cache-Control": "no-store" } },
+        { headers: { "Cache-Control": "no-store" } },
       );
     }
 
-    const freePaper = await getFreePaperKeyForCourse(subject.id, admin);
-    const isFreePaper =
-      (examId && freePaper?.type === "exam_id" && examId === freePaper.value) ||
-      (source && source !== "__all__" && freePaper?.type === "source" && source === freePaper.value) ||
-      (!examId && (!source || source === "__all__"));
+    const { papers } = await loadCourseExamGroups(admin, subject.id);
+    const firstPaper = papers[0] ?? null;
 
-    if (!isFreePaper) {
-      return NextResponse.json(
-        {
-          error: "This full exam paper is locked. Only the first 35 questions of the free preview exam are available without a subscription.",
-          locked: true,
-          course: subject,
-        },
-        { status: 402, headers: { "Cache-Control": "no-store" } },
-      );
+    if (firstPaper) {
+      const requestedIsFirst =
+        (examId && firstPaper.filterType === "exam_id" && firstPaper.filterValue === examId) ||
+        (source &&
+          source !== "__all__" &&
+          firstPaper.filterType === "source" &&
+          firstPaper.filterValue === source) ||
+        (!examId && (!source || source === "__all__"));
+
+      if (!requestedIsFirst) {
+        const matched = papers.find(
+          (p) =>
+            (examId && p.filterType === "exam_id" && p.filterValue === examId) ||
+            (source && p.filterType === "source" && p.filterValue === source),
+        );
+        return NextResponse.json(
+          {
+            course: subject,
+            questions: [],
+            totalQuestions: matched?.questionCount ?? 0,
+            freeLimit: FREE_QUESTION_LIMIT,
+            hasFullAccess: false,
+            locked: true,
+            isTruncated: false,
+          },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
     }
-
-    enforceFreeLimit = true;
   }
 
   let query = admin
@@ -82,29 +100,31 @@ export async function GET(request: Request) {
       includeAnswers
         ? "id, question_text, option_a, option_b, option_c, option_d, correct_answer, explanation, image_url, difficulty, source, question_number, topic_id, exam_id"
         : "id, question_text, option_a, option_b, option_c, option_d, image_url, difficulty, source, question_number, topic_id, exam_id",
+      { count: "exact" },
     )
     .eq("subject_id", subject.id);
 
   if (examId) {
     query = query.eq("exam_id", examId);
   } else if (source === "__all__") {
-    // Load all questions for this course (still capped at 35 if free).
+    // Load all questions for this course.
   } else if (source) {
     query = query.eq("source", source);
   } else if (topicId) {
     query = query.eq("topic_id", topicId);
   }
 
-  const { data: rows, error: rowsError } = await query
+  const limit = access.hasFullAccess ? 500 : FREE_QUESTION_LIMIT;
+  const { data: rows, count: totalCount, error: rowsError } = await query
     .order("question_number", { ascending: true, nullsFirst: false })
     .order("created_at", { ascending: true })
-    .limit(500);
+    .limit(limit);
 
   if (rowsError) {
     return NextResponse.json({ error: "Questions could not be loaded." }, { status: 503 });
   }
 
-  const allRawRows = (rows ?? []) as unknown as {
+  const rawRows = (rows ?? []) as unknown as {
     id: string;
     question_text: string;
     option_a: string;
@@ -121,18 +141,17 @@ export async function GET(request: Request) {
     exam_id: string | null;
   }[];
 
-  const totalQuestions = allRawRows.length;
-  const visibleRows = enforceFreeLimit ? allRawRows.slice(0, FREE_QUESTION_LIMIT) : allRawRows;
-  const lockedCount = Math.max(0, totalQuestions - visibleRows.length);
+  const totalQuestions = totalCount ?? rawRows.length;
+  const isTruncated = !access.hasFullAccess && totalQuestions > rawRows.length;
 
-  const topicIds = [...new Set(visibleRows.flatMap((row) => (row.topic_id ? [row.topic_id] : [])))];
+  const topicIds = [...new Set(rawRows.flatMap((row) => (row.topic_id ? [row.topic_id] : [])))];
   const topicNameById = new Map<string, string>();
   if (topicIds.length) {
     const { data: topics } = await admin.from("topics").select("id, name").in("id", topicIds);
     for (const t of topics ?? []) topicNameById.set(t.id, t.name);
   }
 
-  const questions = visibleRows.map((row) => ({
+  const questions = rawRows.map((row) => ({
     id: row.id,
     questionText: row.question_text,
     options: {
@@ -159,9 +178,10 @@ export async function GET(request: Request) {
       course: subject,
       questions,
       totalQuestions,
-      lockedCount,
       freeLimit: FREE_QUESTION_LIMIT,
       hasFullAccess: access.hasFullAccess,
+      locked: false,
+      isTruncated,
     },
     { headers: { "Cache-Control": "no-store" } },
   );
