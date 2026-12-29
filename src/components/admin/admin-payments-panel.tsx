@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { SUBSCRIPTION_PLANS, type PlanCode } from "@/lib/subscriptions";
 
-type SubscriptionRequestRow = {
+export type SubscriptionRequestRow = {
   id: string;
   user_id: string;
   student_name: string;
@@ -21,20 +21,39 @@ type SubscriptionRequestRow = {
   created_at: string;
 };
 
-export function AdminPaymentsPanel({ onAccessChanged }: { onAccessChanged: () => void }) {
+function toDateInputValue(iso: string | null): string {
+  if (!iso) {
+    const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    return d.toISOString().slice(0, 10);
+  }
+  return iso.slice(0, 10);
+}
+
+export function AdminPaymentsPanel({
+  onAccessChanged,
+  onPendingCountChange,
+}: {
+  onAccessChanged: () => void;
+  onPendingCountChange?: (count: number) => void;
+}) {
   const [requests, setRequests] = useState<SubscriptionRequestRow[]>([]);
   const [tableReady, setTableReady] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [filter, setFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editPlan, setEditPlan] = useState<PlanCode>("monthly");
+  const [editExpiry, setEditExpiry] = useState<string>("");
 
   async function loadRequests() {
     try {
       const res = await fetch("/api/admin/subscriptions", { cache: "no-store" });
       if (!res.ok) return;
       const body = (await res.json()) as { requests?: SubscriptionRequestRow[]; tableReady?: boolean };
+      const list = body.requests ?? [];
       setTableReady(body.tableReady !== false);
-      setRequests(body.requests ?? []);
+      setRequests(list);
+      onPendingCountChange?.(list.filter((r) => r.status === "pending").length);
     } catch {
       // ignore transient error
     }
@@ -50,16 +69,18 @@ export function AdminPaymentsPanel({ onAccessChanged }: { onAccessChanged: () =>
       )
       .then((body) => {
         if (!active || !body) return;
+        const list = body.requests ?? [];
         setTableReady(body.tableReady !== false);
-        setRequests(body.requests ?? []);
+        setRequests(list);
+        onPendingCountChange?.(list.filter((r) => r.status === "pending").length);
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, []);
+  }, [onPendingCountChange]);
 
-  async function reviewRequest(id: string, action: "approve" | "reject") {
+  async function runAction(id: string, action: "approve" | "reject" | "revoke") {
     setBusyId(id);
     setNotice(null);
     try {
@@ -70,133 +91,286 @@ export function AdminPaymentsPanel({ onAccessChanged }: { onAccessChanged: () =>
       });
       const body = (await res.json()) as { error?: string; request?: { expires_at?: string | null } };
       if (!res.ok) throw new Error(body.error ?? `Could not ${action} request.`);
-      setNotice(
-        action === "approve"
-          ? `Approved! Student full access active until ${
-              body.request?.expires_at ? new Date(body.request.expires_at).toLocaleDateString() : "expiry"
-            }.`
-          : "Payment request rejected.",
-      );
+      setEditingId(null);
+      setNotice({
+        kind: "ok",
+        text:
+          action === "approve"
+            ? `Approved! Full access active until ${
+                body.request?.expires_at ? new Date(body.request.expires_at).toLocaleDateString() : "expiry"
+              }.`
+            : action === "revoke"
+              ? "Access revoked and student notified on Telegram."
+              : "Payment request rejected.",
+      });
       await loadRequests();
       onAccessChanged();
     } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : "Action failed.");
+      setNotice({
+        kind: "error",
+        text: caught instanceof Error ? caught.message : "Action failed.",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function saveEdit(id: string) {
+    setBusyId(id);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/admin/subscriptions/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update",
+          planCode: editPlan,
+          expiresAt: editExpiry,
+        }),
+      });
+      const body = (await res.json()) as { error?: string; request?: { expires_at?: string | null; plan_name?: string } };
+      if (!res.ok) throw new Error(body.error ?? "Could not update access.");
+      setEditingId(null);
+      setNotice({
+        kind: "ok",
+        text: `Updated to ${body.request?.plan_name ?? editPlan} (until ${
+          body.request?.expires_at ? new Date(body.request.expires_at).toLocaleDateString() : editExpiry
+        }).`,
+      });
+      await loadRequests();
+      onAccessChanged();
+    } catch (caught) {
+      setNotice({
+        kind: "error",
+        text: caught instanceof Error ? caught.message : "Could not update access.",
+      });
     } finally {
       setBusyId(null);
     }
   }
 
   const pendingCount = requests.filter((r) => r.status === "pending").length;
+  const approvedCount = requests.filter((r) => r.status === "approved").length;
+  const rejectedCount = requests.filter((r) => r.status === "rejected").length;
   const filtered = filter === "all" ? requests : requests.filter((r) => r.status === filter);
 
   return (
     <section className="admin-panel" aria-labelledby="payments-title">
       <div className="admin-panel-heading">
         <div>
-          <p className="eyebrow">SUBSCRIPTIONS &amp; PAYMENTS</p>
+          <p className="eyebrow">PAYMENTS &amp; SUBSCRIPTIONS</p>
           <h2 id="payments-title">
-            Payment approvals {pendingCount > 0 ? <span className="admin-pending-badge">{pendingCount} pending</span> : null}
+            Payment approvals{" "}
+            {pendingCount > 0 ? <span className="admin-pending-badge">{pendingCount} pending</span> : null}
           </h2>
         </div>
         <button type="button" className="admin-action" onClick={() => void loadRequests()}>
-          Refresh
+          ↻ Refresh
         </button>
       </div>
 
       {!tableReady ? (
         <div className="admin-warning" role="alert">
-          <strong>Migration pending:</strong> Run <code>npx supabase db push --remote</code> to enable the{" "}
-          <code>subscription_requests</code> table for Telebirr/CBE payment approvals and full-access upgrades.
+          <strong>Migration pending:</strong> Push <code>202612290003_subscription_requests.sql</code> to enable payment approvals.
         </div>
       ) : null}
 
       <p className="admin-panel-copy">
-        Verify student Telebirr (<code>251 921843172</code>) and CBE (<code>1000279474493</code>) transaction references. Approving unlocks <strong>all exams &amp; full questions</strong> (Monthly: ETB 100 / Quarterly: ETB 250 / Yearly: ETB 450).
+        Approve Telebirr (<code>251 921843172</code>) or CBE (<code>1000279474493</code>) payments, edit active expiry dates, or revoke access anytime.
       </p>
 
       <div className="admin-target-modes" role="tablist" aria-label="Filter payment requests">
-        {(["all", "pending", "approved", "rejected"] as const).map((status) => (
+        {(
+          [
+            { key: "all", label: `All (${requests.length})` },
+            { key: "pending", label: `Pending (${pendingCount})` },
+            { key: "approved", label: `Approved (${approvedCount})` },
+            { key: "rejected", label: `Rejected (${rejectedCount})` },
+          ] as const
+        ).map((tab) => (
           <button
             type="button"
             role="tab"
-            aria-selected={filter === status}
-            key={status}
-            className={`admin-mode-pill${filter === status ? " active" : ""}`}
-            onClick={() => setFilter(status)}
+            aria-selected={filter === tab.key}
+            key={tab.key}
+            className={`admin-mode-pill${filter === tab.key ? " active" : ""}`}
+            onClick={() => setFilter(tab.key)}
           >
-            {status.charAt(0).toUpperCase() + status.slice(1)}
-            {status === "pending" && pendingCount > 0 ? ` (${pendingCount})` : ""}
+            {tab.label}
           </button>
         ))}
       </div>
 
-      {notice ? <p className="admin-notice" role="status">{notice}</p> : null}
+      {notice ? (
+        <p className={`admin-notice${notice.kind === "error" ? " is-error" : ""}`} role="status">
+          {notice.text}
+        </p>
+      ) : null}
 
       {filtered.length > 0 ? (
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Student</th>
-                <th>Plan</th>
-                <th>Method / Ref</th>
-                <th>Status</th>
-                <th>Expires</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((req) => (
-                <tr key={req.id}>
-                  <td>
+        <div className="admin-card-list">
+          {filtered.map((req) => {
+            const isEditing = editingId === req.id;
+            const isBusy = busyId === req.id;
+            return (
+              <article className={`admin-item-card status-${req.status}`} key={req.id}>
+                <div className="admin-item-head">
+                  <div>
                     <strong>{req.student_name}</strong>
-                    <small>{req.student_username ? `@${req.student_username}` : req.student_telegram_id ?? ""}</small>
-                  </td>
-                  <td>
-                    <strong>{req.plan_name}</strong>
-                    <small>ETB {req.amount_etb}{req.course_name ? ` · ${req.course_name}` : ""}</small>
-                  </td>
-                  <td>
-                    <strong>{req.payment_method.toUpperCase()}</strong>
-                    <small><code>{req.transaction_reference}</code></small>
-                  </td>
-                  <td>
-                    <span className={`admin-status ${req.status === "approved" ? "active" : req.status === "rejected" ? "suspended" : "pending"}`}>
-                      {req.status}
-                    </span>
-                  </td>
-                  <td>{req.expires_at ? new Date(req.expires_at).toLocaleDateString() : "—"}</td>
-                  <td>
+                    <small>
+                      {req.student_username ? `@${req.student_username}` : "No username"} · ID{" "}
+                      <code>{req.student_telegram_id ?? "—"}</code>
+                    </small>
+                  </div>
+                  <span className={`admin-status ${req.status === "approved" ? "active" : req.status === "rejected" ? "suspended" : "pending"}`}>
+                    {req.status}
+                  </span>
+                </div>
+
+                <div className="admin-item-meta">
+                  <div>
+                    <span>Plan</span>
+                    <strong>
+                      {req.plan_name} · ETB {req.amount_etb}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Method / Ref</span>
+                    <strong>
+                      {req.payment_method.toUpperCase()} · <code>{req.transaction_reference}</code>
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Expires</span>
+                    <strong>
+                      {req.expires_at ? new Date(req.expires_at).toLocaleDateString() : "—"}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Requested</span>
+                    <strong>{new Date(req.created_at).toLocaleDateString()}</strong>
+                  </div>
+                </div>
+
+                {isEditing ? (
+                  <div className="admin-edit-box">
+                    <label className="admin-field">
+                      <span>Plan</span>
+                      <select
+                        value={editPlan}
+                        onChange={(e) => {
+                          const nextCode = e.target.value as PlanCode;
+                          setEditPlan(nextCode);
+                          const planObj = SUBSCRIPTION_PLANS.find((p) => p.code === nextCode);
+                          if (planObj) {
+                            setEditExpiry(
+                              new Date(Date.now() + planObj.durationDays * 24 * 60 * 60 * 1000)
+                                .toISOString()
+                                .slice(0, 10),
+                            );
+                          }
+                        }}
+                      >
+                        {SUBSCRIPTION_PLANS.map((p) => (
+                          <option key={p.code} value={p.code}>
+                            {p.name} (ETB {p.amountEtb})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="admin-field">
+                      <span>Access expiry date</span>
+                      <input
+                        type="date"
+                        value={editExpiry}
+                        onChange={(e) => setEditExpiry(e.target.value)}
+                      />
+                    </label>
                     <div className="admin-row-actions">
-                      {req.status !== "approved" ? (
+                      <button
+                        type="button"
+                        className="admin-action admin-action-approve"
+                        disabled={isBusy}
+                        onClick={() => void saveEdit(req.id)}
+                      >
+                        {isBusy ? "Saving…" : "Save changes"}
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-action"
+                        disabled={isBusy}
+                        onClick={() => setEditingId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="admin-item-actions">
+                    {req.status === "pending" ? (
+                      <>
                         <button
                           type="button"
                           className="admin-action admin-action-approve"
-                          disabled={busyId === req.id}
-                          onClick={() => void reviewRequest(req.id, "approve")}
+                          disabled={isBusy}
+                          onClick={() => void runAction(req.id, "approve")}
                         >
-                          {busyId === req.id ? "…" : "Approve"}
+                          {isBusy ? "…" : "✓ Approve"}
                         </button>
-                      ) : null}
-                      {req.status === "pending" ? (
                         <button
                           type="button"
                           className="admin-action admin-action-danger"
-                          disabled={busyId === req.id}
-                          onClick={() => void reviewRequest(req.id, "reject")}
+                          disabled={isBusy}
+                          onClick={() => void runAction(req.id, "reject")}
                         >
-                          Reject
+                          ✕ Reject
                         </button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                      </>
+                    ) : null}
+
+                    {req.status === "approved" ? (
+                      <>
+                        <button
+                          type="button"
+                          className="admin-action"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setEditingId(req.id);
+                            setEditPlan(req.plan_code);
+                            setEditExpiry(toDateInputValue(req.expires_at));
+                          }}
+                        >
+                          ✎ Edit access
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-action admin-action-danger"
+                          disabled={isBusy}
+                          onClick={() => void runAction(req.id, "revoke")}
+                        >
+                          Revoke
+                        </button>
+                      </>
+                    ) : null}
+
+                    {req.status === "rejected" ? (
+                      <button
+                        type="button"
+                        className="admin-action admin-action-approve"
+                        disabled={isBusy}
+                        onClick={() => void runAction(req.id, "approve")}
+                      >
+                        {isBusy ? "…" : "Restore access"}
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
       ) : (
-        <p className="admin-panel-copy">No payment requests in this view yet.</p>
+        <p className="admin-empty-box">No payment requests in this view yet.</p>
       )}
     </section>
   );
@@ -211,9 +385,11 @@ export function AdminGrantAccessControl({
   userId: string;
   activePlan: string | null;
   accessExpiresAt: string | null;
-  onUpdated: (msg: string) => void;
+  onUpdated: (msg: string, kind?: "ok" | "error") => void;
 }) {
+  const [mode, setMode] = useState<"view" | "edit">("view");
   const [planCode, setPlanCode] = useState<PlanCode>("monthly");
+  const [expiryDate, setExpiryDate] = useState<string>(toDateInputValue(accessExpiresAt));
   const [busy, setBusy] = useState(false);
 
   async function grant() {
@@ -230,9 +406,34 @@ export function AdminGrantAccessControl({
         `Granted ${body.granted?.plan_name ?? planCode} full access until ${
           body.granted?.expires_at ? new Date(body.granted.expires_at).toLocaleDateString() : "expiry"
         }.`,
+        "ok",
       );
     } catch (caught) {
-      onUpdated(caught instanceof Error ? caught.message : "Could not grant access.");
+      onUpdated(caught instanceof Error ? caught.message : "Could not grant access.", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveEdit() {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/users/${userId}/access`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set", planCode, expiresAt: expiryDate }),
+      });
+      const body = (await res.json()) as { error?: string; updated?: { plan_name: string; expires_at: string } };
+      if (!res.ok) throw new Error(body.error ?? "Could not update access.");
+      setMode("view");
+      onUpdated(
+        `Updated access to ${body.updated?.plan_name ?? planCode} until ${
+          body.updated?.expires_at ? new Date(body.updated.expires_at).toLocaleDateString() : expiryDate
+        }.`,
+        "ok",
+      );
+    } catch (caught) {
+      onUpdated(caught instanceof Error ? caught.message : "Could not update access.", "error");
     } finally {
       setBusy(false);
     }
@@ -248,23 +449,62 @@ export function AdminGrantAccessControl({
       });
       const body = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(body.error ?? "Could not revoke access.");
-      onUpdated("Revoked student full access.");
+      setMode("view");
+      onUpdated("Revoked student full access.", "ok");
     } catch (caught) {
-      onUpdated(caught instanceof Error ? caught.message : "Could not revoke access.");
+      onUpdated(caught instanceof Error ? caught.message : "Could not revoke access.", "error");
     } finally {
       setBusy(false);
     }
   }
 
+  if (mode === "edit") {
+    return (
+      <div className="admin-edit-box is-compact">
+        <label className="admin-field">
+          <span>Plan</span>
+          <select
+            value={planCode}
+            disabled={busy}
+            onChange={(e) => {
+              const nextCode = e.target.value as PlanCode;
+              setPlanCode(nextCode);
+              const found = SUBSCRIPTION_PLANS.find((p) => p.code === nextCode);
+              if (found) {
+                setExpiryDate(
+                  new Date(Date.now() + found.durationDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+                );
+              }
+            }}
+          >
+            {SUBSCRIPTION_PLANS.map((p) => (
+              <option key={p.code} value={p.code}>{p.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="admin-field">
+          <span>Expiry date</span>
+          <input
+            type="date"
+            value={expiryDate}
+            disabled={busy}
+            onChange={(e) => setExpiryDate(e.target.value)}
+          />
+        </label>
+        <div className="admin-row-actions">
+          <button type="button" className="admin-action admin-action-approve" disabled={busy} onClick={() => void saveEdit()}>
+            {busy ? "Saving…" : "Save"}
+          </button>
+          <button type="button" className="admin-action" disabled={busy} onClick={() => setMode("view")}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="admin-access-cell">
-      {activePlan && accessExpiresAt ? (
-        <small className="admin-access-active">
-          {activePlan} (until {new Date(accessExpiresAt).toLocaleDateString()})
-        </small>
-      ) : (
-        <small className="admin-muted">Free (35 q)</small>
-      )}
       <div className="admin-row-actions">
         <select
           className="admin-inline-select"
@@ -278,12 +518,27 @@ export function AdminGrantAccessControl({
           ))}
         </select>
         <button type="button" className="admin-action admin-action-approve" disabled={busy} onClick={() => void grant()}>
-          {busy ? "…" : activePlan ? "Extend" : "Grant"}
+          {busy ? "…" : activePlan ? "+ Extend" : "Grant"}
         </button>
         {activePlan ? (
-          <button type="button" className="admin-action admin-action-danger" disabled={busy} onClick={() => void revoke()}>
-            Revoke
-          </button>
+          <>
+            <button
+              type="button"
+              className="admin-action"
+              disabled={busy}
+              onClick={() => {
+                const matched = SUBSCRIPTION_PLANS.find((p) => p.name.toLowerCase() === activePlan.toLowerCase());
+                setPlanCode(matched?.code ?? "monthly");
+                setExpiryDate(toDateInputValue(accessExpiresAt));
+                setMode("edit");
+              }}
+            >
+              ✎ Edit
+            </button>
+            <button type="button" className="admin-action admin-action-danger" disabled={busy} onClick={() => void revoke()}>
+              Revoke
+            </button>
+          </>
         ) : null}
       </div>
     </div>

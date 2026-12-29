@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { getPlanByCode, isMissingSubscriptionTableError } from "@/lib/subscriptions";
+import { notifyStudentPaymentDecision } from "@/lib/telegram-payments";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -9,8 +10,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Allows an admin to directly grant/upgrade full access to a student
- * (or revoke active access) without waiting for a payment receipt.
+ * Allows an admin to grant, extend, edit (custom expiry/plan), or revoke full access
+ * directly for any student.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const check = await requireAdmin();
@@ -35,6 +36,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { admin, userId: adminUserId } = check.context;
   const now = new Date();
 
+  const { data: student } = await admin
+    .from("users")
+    .select("telegram_id")
+    .eq("id", targetUserId)
+    .maybeSingle();
+
   if (body.action === "revoke") {
     const { error } = await admin
       .from("subscription_requests")
@@ -55,6 +62,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
       return NextResponse.json({ error: "Could not revoke access." }, { status: 503 });
     }
+
+    await notifyStudentPaymentDecision({
+      studentTelegramId: student?.telegram_id,
+      action: "reject",
+      planName: "Full Access",
+      adminNote: "Your full access was revoked by an admin.",
+    });
+
     return NextResponse.json({ revoked: true }, { headers: { "Cache-Control": "no-store" } });
   }
 
@@ -63,6 +78,81 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Invalid planCode. Use monthly, quarterly, or yearly." }, { status: 400 });
   }
 
+  // Edit existing active access (set exact plan &/or custom expiry date without stacking days).
+  if (body.action === "set") {
+    let targetExpiry: Date;
+    if (typeof body.expiresAt === "string" && body.expiresAt.trim()) {
+      const raw = body.expiresAt.trim();
+      const candidate = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T23:59:59.000Z`) : new Date(raw);
+      if (Number.isNaN(candidate.getTime())) {
+        return NextResponse.json({ error: "Invalid expiry date." }, { status: 400 });
+      }
+      targetExpiry = candidate;
+    } else {
+      targetExpiry = new Date(now.getTime() + plan.durationDays * 24 * 60 * 60 * 1000);
+    }
+
+    const { data: activeSub } = await admin
+      .from("subscription_requests")
+      .select("id")
+      .eq("user_id", targetUserId)
+      .eq("status", "approved")
+      .gt("expires_at", now.toISOString())
+      .order("expires_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (activeSub?.id) {
+      const { data, error } = await admin
+        .from("subscription_requests")
+        .update({
+          plan_code: plan.code,
+          plan_name: plan.name,
+          amount_etb: plan.amountEtb,
+          duration_days: plan.durationDays,
+          expires_at: targetExpiry.toISOString(),
+          reviewed_by: adminUserId,
+          reviewed_at: now.toISOString(),
+          admin_note: "Access edited by admin",
+        })
+        .eq("id", activeSub.id)
+        .select("id, plan_name, expires_at")
+        .single();
+
+      if (error) {
+        return NextResponse.json({ error: "Could not update student access." }, { status: 503 });
+      }
+      return NextResponse.json({ updated: data }, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    const { data, error } = await admin
+      .from("subscription_requests")
+      .insert({
+        user_id: targetUserId,
+        subject_id: null,
+        plan_code: plan.code,
+        plan_name: plan.name,
+        amount_etb: plan.amountEtb,
+        duration_days: plan.durationDays,
+        payment_method: "telebirr",
+        transaction_reference: `ADMIN-SET-${Date.now()}-${targetUserId.slice(0, 6)}`,
+        status: "approved",
+        admin_note: "Access set directly by admin",
+        reviewed_by: adminUserId,
+        reviewed_at: now.toISOString(),
+        starts_at: now.toISOString(),
+        expires_at: targetExpiry.toISOString(),
+      })
+      .select("id, plan_name, expires_at")
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: "Could not set student access." }, { status: 503 });
+    }
+    return NextResponse.json({ updated: data }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  }
+
+  // Default: grant or extend access (stacks onto current active expiry date).
   let startFrom = now;
   const { data: activeSub } = await admin
     .from("subscription_requests")
@@ -109,6 +199,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     return NextResponse.json({ error: "Could not grant full access." }, { status: 503 });
   }
+
+  await notifyStudentPaymentDecision({
+    studentTelegramId: student?.telegram_id,
+    action: "approve",
+    planName: plan.name,
+    expiresAt: data.expires_at,
+  });
 
   return NextResponse.json({ granted: data }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

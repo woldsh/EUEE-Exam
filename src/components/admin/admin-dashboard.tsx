@@ -2,9 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { MathContent } from "@/components/practice/math-content";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminGrantAccessControl, AdminPaymentsPanel } from "@/components/admin/admin-payments-panel";
+import { MathContent } from "@/components/practice/math-content";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import {
   MAX_IMPORT_BYTES,
@@ -13,6 +13,8 @@ import {
 } from "@/lib/questions/normalize-import";
 import { getStreamLabel, inferStreamFromSlug, slugifyCourseName, STREAM_OPTIONS } from "@/lib/streams";
 import type { AcademicStream } from "@/lib/supabase/database.types";
+
+type AdminTab = "payments" | "students" | "courses" | "upload";
 
 type AdminUser = {
   id: string;
@@ -81,10 +83,18 @@ async function fetchDashboard(): Promise<DashboardData> {
 }
 
 export function AdminDashboard() {
+  const [activeTab, setActiveTab] = useState<AdminTab>("payments");
+  const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
+
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [busyCourseId, setBusyCourseId] = useState<string | null>(null);
+
+  // Student search & filter
+  const [studentQuery, setStudentQuery] = useState("");
+  const [studentFilter, setStudentFilter] = useState<"all" | "full" | "free" | "suspended">("all");
+  const [studentNotice, setStudentNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   // Add course form state
   const [courseName, setCourseName] = useState("");
@@ -108,7 +118,7 @@ export function AdminDashboard() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [previewIndex, setPreviewIndex] = useState(0);
 
-  async function loadDashboard() {
+  const loadDashboard = useCallback(async () => {
     try {
       const next = await fetchDashboard();
       setData(next);
@@ -120,7 +130,7 @@ export function AdminDashboard() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Dashboard data could not be loaded.");
     }
-  }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -136,10 +146,29 @@ export function AdminDashboard() {
       .catch((caught: unknown) => {
         if (active) setError(caught instanceof Error ? caught.message : "Dashboard data could not be loaded.");
       });
+    void fetch("/api/admin/subscriptions", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<{ requests?: { status: string }[] }>) : null))
+      .then((body) => {
+        if (!active || !body?.requests) return;
+        setPendingPaymentsCount(body.requests.filter((r) => r.status === "pending").length);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
   }, []);
+
+  const filteredStudents = useMemo(() => {
+    const list = data?.users ?? [];
+    const q = studentQuery.trim().toLowerCase();
+    return list.filter((u) => {
+      if (studentFilter === "full" && !u.active_plan) return false;
+      if (studentFilter === "free" && (u.active_plan || u.is_suspended)) return false;
+      if (studentFilter === "suspended" && !u.is_suspended) return false;
+      if (!q) return true;
+      return `${u.display_name ?? ""} ${u.username ?? ""} ${u.telegram_id}`.toLowerCase().includes(q);
+    });
+  }, [data?.users, studentFilter, studentQuery]);
 
   async function handleCreateCourse(event: React.FormEvent) {
     event.preventDefault();
@@ -177,9 +206,7 @@ export function AdminDashboard() {
           ? `Added "${body.course?.name ?? trimmedName}". ${body.warning}`
           : `Added course "${body.course?.name ?? trimmedName}" to ${getStreamLabel(courseStream)}.`,
       );
-      if (body.course?.slug) {
-        setSelectedCourseSlug(body.course.slug);
-      }
+      if (body.course?.slug) setSelectedCourseSlug(body.course.slug);
       await loadDashboard();
     } catch (caught) {
       setCourseNotice(caught instanceof Error ? caught.message : "Course could not be created.");
@@ -301,9 +328,8 @@ export function AdminDashboard() {
     if (!preview || preview.saved) return;
 
     const payload: Record<string, unknown> = { questions: preview.rawQuestions };
-    if (examTitle.trim()) {
-      payload.examTitle = examTitle.trim();
-    }
+    if (examTitle.trim()) payload.examTitle = examTitle.trim();
+
     if (targetMode === "existing") {
       if (!selectedCourseSlug) {
         setNotice("Select an existing course first, or switch to 'New course name'.");
@@ -319,7 +345,6 @@ export function AdminDashboard() {
       payload.courseName = trimmedNew;
       payload.stream = importNewCourseStream;
     } else {
-      // Auto-detect from JSON; include chosen stream as default if course needs to be created.
       const uniqueSlugs = [...new Set(preview.questions.flatMap((q) => (q.subjectSlug ? [q.subjectSlug] : [])))];
       if (uniqueSlugs.length === 0) {
         setNotice("No subject found in JSON. Select an existing course or enter a new course name.");
@@ -377,7 +402,7 @@ export function AdminDashboard() {
 
   async function setSuspended(user: AdminUser) {
     setBusyUserId(user.id);
-    setNotice(null);
+    setStudentNotice(null);
     try {
       const response = await fetch(`/api/admin/users/${user.id}`, {
         method: "PATCH",
@@ -387,9 +412,15 @@ export function AdminDashboard() {
       const body = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Student account could not be updated.");
       await loadDashboard();
-      setNotice(user.is_suspended ? "Student account reactivated." : "Student account suspended.");
+      setStudentNotice({
+        kind: "ok",
+        text: user.is_suspended ? "Student account reactivated." : "Student account suspended.",
+      });
     } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : "Student account could not be updated.");
+      setStudentNotice({
+        kind: "error",
+        text: caught instanceof Error ? caught.message : "Student account could not be updated.",
+      });
     } finally {
       setBusyUserId(null);
     }
@@ -412,7 +443,7 @@ export function AdminDashboard() {
       ? `${importNewCourseName.trim()} (new · ${getStreamLabel(importNewCourseStream)})`
       : existingTarget?.name ??
         (isNewCourseFromJson && currentQuestion?.subjectName
-          ? `${currentQuestion.subjectName} (will auto-create · ${getStreamLabel(importNewCourseStream)})`
+          ? `${currentQuestion.subjectName} (auto-create · ${getStreamLabel(importNewCourseStream)})`
           : currentQuestion?.subjectName ?? (effectiveSlug || "Unassigned"));
   const currentExam = currentQuestion?.examId
     ? data?.exams.find((exam) => exam.id === currentQuestion.examId)
@@ -422,6 +453,8 @@ export function AdminDashboard() {
   const templateJson = buildTemplate(
     existingTarget?.name ?? data?.subjects[0]?.name ?? "Economics",
   );
+
+  const fullAccessUsersCount = (data?.users ?? []).filter((u) => Boolean(u.active_plan)).length;
 
   if (!data && !error) return <div className="page-wrap"><LoadingState label="Loading admin dashboard…" /></div>;
   if (error && !data) {
@@ -442,110 +475,231 @@ export function AdminDashboard() {
 
       {data?.streamColumnReady === false ? (
         <div className="admin-warning" role="alert">
-          <strong>Database migration pending:</strong> Run <code>npx supabase db push --remote</code> to enable the <code>stream</code> column on courses so custom Natural Science / Social Science assignments persist in Supabase.
+          <strong>Database migration pending:</strong> Run <code>npx supabase db push --remote</code> to persist custom Natural / Social Science stream assignments.
         </div>
       ) : null}
 
+      {/* Summary Stats */}
       <div className="admin-stats">
-        <Stat label="Signed-in students" value={data?.totalUsers ?? 0} icon="♙" />
-        <Stat label="Questions" value={data?.totalQuestions ?? 0} icon="✎" />
-        <Stat label="Courses" value={data?.subjects.length ?? 0} icon="▦" />
-        <Stat label="Exams" value={data?.exams.length ?? 0} icon="▤" />
+        <button type="button" className="admin-stat is-clickable" onClick={() => setActiveTab("payments")}>
+          <span className="admin-stat-icon is-amber" aria-hidden="true">💳</span>
+          <div>
+            <strong>{pendingPaymentsCount}</strong>
+            <small>Pending payments</small>
+          </div>
+        </button>
+        <button type="button" className="admin-stat is-clickable" onClick={() => setActiveTab("students")}>
+          <span className="admin-stat-icon" aria-hidden="true">👥</span>
+          <div>
+            <strong>{data?.totalUsers ?? 0}</strong>
+            <small>Students ({fullAccessUsersCount} paid)</small>
+          </div>
+        </button>
+        <button type="button" className="admin-stat is-clickable" onClick={() => setActiveTab("courses")}>
+          <span className="admin-stat-icon is-blue" aria-hidden="true">📚</span>
+          <div>
+            <strong>{data?.subjects.length ?? 0}</strong>
+            <small>Courses</small>
+          </div>
+        </button>
+        <button type="button" className="admin-stat is-clickable" onClick={() => setActiveTab("upload")}>
+          <span className="admin-stat-icon is-purple" aria-hidden="true">✎</span>
+          <div>
+            <strong>{data?.totalQuestions ?? 0}</strong>
+            <small>Questions</small>
+          </div>
+        </button>
       </div>
 
-      {/* Upload JSON Questions — placed first for fast workflow */}
-      <section className="admin-panel" aria-labelledby="import-title">
-        <div className="admin-panel-heading">
-          <div>
-            <p className="eyebrow">CONTENT</p>
-            <h2 id="import-title">Upload question JSON</h2>
+      {/* Clear Tab Navigation */}
+      <nav className="admin-tabs" role="tablist" aria-label="Admin sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "payments"}
+          className={`admin-tab-btn${activeTab === "payments" ? " active" : ""}`}
+          onClick={() => setActiveTab("payments")}
+        >
+          <span>💳 Payments</span>
+          {pendingPaymentsCount > 0 ? <span className="admin-tab-badge">{pendingPaymentsCount}</span> : null}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "students"}
+          className={`admin-tab-btn${activeTab === "students" ? " active" : ""}`}
+          onClick={() => setActiveTab("students")}
+        >
+          <span>👥 Students</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "courses"}
+          className={`admin-tab-btn${activeTab === "courses" ? " active" : ""}`}
+          onClick={() => setActiveTab("courses")}
+        >
+          <span>📚 Courses</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "upload"}
+          className={`admin-tab-btn${activeTab === "upload" ? " active" : ""}`}
+          onClick={() => setActiveTab("upload")}
+        >
+          <span>📤 Upload JSON</span>
+        </button>
+      </nav>
+
+      {/* TAB 1: Payments */}
+      {activeTab === "payments" ? (
+        <AdminPaymentsPanel
+          onAccessChanged={() => void loadDashboard()}
+          onPendingCountChange={setPendingPaymentsCount}
+        />
+      ) : null}
+
+      {/* TAB 2: Students */}
+      {activeTab === "students" ? (
+        <section className="admin-panel" aria-labelledby="users-title">
+          <div className="admin-panel-heading">
+            <div>
+              <p className="eyebrow">STUDENT ACCESS</p>
+              <h2 id="users-title">Signed-in students</h2>
+            </div>
+            <span className="admin-muted">
+              {filteredStudents.length} of {data?.totalUsers ?? 0}
+            </span>
           </div>
-          <a
-            className="text-link"
-            href={`data:application/json;charset=utf-8,${encodeURIComponent(templateJson)}`}
-            download="euee-question-template.json"
-          >
-            Download template ↗
-          </a>
-        </div>
-        <p className="admin-panel-copy">
-          Upload your <strong>ESSLCE / EUEE JSON</strong> file (supports <code>question</code>, <code>correctAnswer</code>, <code>subject</code>, <code>topic</code>, <code>year</code>, <code>month</code>, <code>source</code>, <code>difficulty</code>, <code>image</code> — and the original <code>question_text</code> format). <strong>Every upload is saved as its own separate exam paper</strong> (never merged into previous uploads of the same year — duplicates auto-label as <code>Set 2</code>, <code>Set 3</code>, etc.).
-        </p>
 
-        <div className="admin-target-fields">
-          <label className="admin-field">
-            <span>Exam / paper label (optional — leave blank to auto-name or number as Set 2, Set 3…)</span>
-            <input
-              type="text"
-              placeholder="e.g. ESSLCE Exam (Part 1), Morning Paper, Set 2"
-              value={examTitle}
-              onChange={(event) => setExamTitle(event.target.value)}
-            />
-          </label>
-        </div>
-
-        <div className="admin-target-modes" role="radiogroup" aria-label="Course assignment mode">
-          <button
-            type="button"
-            className={`admin-mode-pill${targetMode === "from_json" ? " active" : ""}`}
-            onClick={() => setTargetMode("from_json")}
-          >
-            Auto from JSON subject
-          </button>
-          <button
-            type="button"
-            className={`admin-mode-pill${targetMode === "existing" ? " active" : ""}`}
-            onClick={() => setTargetMode("existing")}
-          >
-            Existing course
-          </button>
-          <button
-            type="button"
-            className={`admin-mode-pill${targetMode === "new" ? " active" : ""}`}
-            onClick={() => setTargetMode("new")}
-          >
-            + New course name
-          </button>
-        </div>
-
-        {targetMode === "existing" ? (
-          <div className="admin-target-fields">
-            <label className="admin-field">
-              <span>Target course</span>
-              <select
-                value={selectedCourseSlug}
-                onChange={(event) => setSelectedCourseSlug(event.target.value)}
-              >
-                {data?.subjects.length ? (
-                  data.subjects.map((subject) => (
-                    <option key={subject.id} value={subject.slug}>
-                      {subject.name} — {getStreamLabel(subject.stream)} ({subject.questionCount} q)
-                    </option>
-                  ))
-                ) : (
-                  <option value="">No courses yet — use “Auto from JSON subject” or “+ New course name”</option>
-                )}
-              </select>
+          <div className="admin-filter-row">
+            <label className="admin-search-input">
+              <span aria-hidden="true">⌕</span>
+              <input
+                type="search"
+                placeholder="Search name, @username, or Telegram ID…"
+                value={studentQuery}
+                onChange={(e) => setStudentQuery(e.target.value)}
+              />
             </label>
+            <div className="admin-target-modes">
+              {(
+                [
+                  { key: "all", label: "All" },
+                  { key: "full", label: "Full access" },
+                  { key: "free", label: "Free (35 q)" },
+                  { key: "suspended", label: "Suspended" },
+                ] as const
+              ).map((f) => (
+                <button
+                  type="button"
+                  key={f.key}
+                  className={`admin-mode-pill${studentFilter === f.key ? " active" : ""}`}
+                  onClick={() => setStudentFilter(f.key)}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
-        ) : null}
 
-        {targetMode === "new" ? (
-          <div className="admin-target-fields admin-target-fields-2">
+          {studentNotice ? (
+            <p className={`admin-notice${studentNotice.kind === "error" ? " is-error" : ""}`} role="status">
+              {studentNotice.text}
+            </p>
+          ) : null}
+
+          {filteredStudents.length ? (
+            <div className="admin-card-list">
+              {filteredStudents.map((user) => {
+                const hasFull = Boolean(user.active_plan);
+                return (
+                  <article className={`admin-item-card${user.is_suspended ? " status-rejected" : hasFull ? " status-approved" : ""}`} key={user.id}>
+                    <div className="admin-item-head">
+                      <div>
+                        <strong>{user.display_name || "Student"}</strong>
+                        <small>
+                          {user.username ? `@${user.username}` : "No username"} · ID{" "}
+                          <code>{user.telegram_id}</code>
+                        </small>
+                      </div>
+                      <div className="admin-badges-group">
+                        {hasFull ? (
+                          <span className="admin-status active">
+                            {user.active_plan}
+                            {user.access_expires_at ? ` · until ${new Date(user.access_expires_at).toLocaleDateString()}` : ""}
+                          </span>
+                        ) : (
+                          <span className="admin-status is-free-pill">Free (35 q)</span>
+                        )}
+                        {user.is_suspended ? <span className="admin-status suspended">Suspended</span> : null}
+                      </div>
+                    </div>
+
+                    <div className="admin-student-controls">
+                      <AdminGrantAccessControl
+                        userId={user.id}
+                        activePlan={user.active_plan ?? null}
+                        accessExpiresAt={user.access_expires_at ?? null}
+                        onUpdated={(msg, kind) => {
+                          setStudentNotice({ kind: kind ?? "ok", text: msg });
+                          void loadDashboard();
+                        }}
+                      />
+                      <button
+                        className="admin-action admin-action-danger"
+                        type="button"
+                        disabled={busyUserId === user.id}
+                        onClick={() => void setSuspended(user)}
+                      >
+                        {busyUserId === user.id ? "Saving…" : user.is_suspended ? "Reactivate account" : "Suspend account"}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="admin-empty-box">No students match this filter.</p>
+          )}
+        </section>
+      ) : null}
+
+      {/* TAB 3: Courses */}
+      {activeTab === "courses" ? (
+        <section className="admin-panel" aria-labelledby="courses-title">
+          <div className="admin-panel-heading">
+            <div>
+              <p className="eyebrow">COURSES &amp; STREAMS</p>
+              <h2 id="courses-title">Manage courses</h2>
+            </div>
+            <span className="admin-muted">{data?.subjects.length ?? 0} total</span>
+          </div>
+          <p className="admin-panel-copy">
+            Add courses under <strong>Natural Science</strong>, <strong>Social Science</strong>, or <strong>Both Streams</strong>.
+          </p>
+
+          <form className="admin-course-form" onSubmit={(event) => void handleCreateCourse(event)}>
             <label className="admin-field">
-              <span>New course name</span>
+              <span>Course name</span>
               <input
                 type="text"
-                placeholder="e.g. Economics"
-                value={importNewCourseName}
-                onChange={(event) => setImportNewCourseName(event.target.value)}
+                required
+                placeholder="e.g. Biology, History, Economics"
+                value={courseName}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setCourseName(next);
+                  if (!slugTouched) setCourseSlug(slugifyCourseName(next));
+                }}
               />
             </label>
             <label className="admin-field">
               <span>Stream</span>
               <select
-                value={importNewCourseStream}
-                onChange={(event) => setImportNewCourseStream(event.target.value as AcademicStream)}
+                value={courseStream}
+                onChange={(event) => setCourseStream(event.target.value as AcademicStream)}
               >
                 {STREAM_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -554,400 +708,337 @@ export function AdminDashboard() {
                 ))}
               </select>
             </label>
-          </div>
-        ) : null}
+            <label className="admin-field">
+              <span>Slug (URL id)</span>
+              <input
+                type="text"
+                placeholder="auto-generated"
+                value={courseSlug}
+                onChange={(event) => {
+                  setSlugTouched(true);
+                  setCourseSlug(event.target.value.toLowerCase());
+                }}
+              />
+            </label>
+            <label className="admin-field">
+              <span>Description (optional)</span>
+              <input
+                type="text"
+                placeholder="Short note shown on course card"
+                value={courseDescription}
+                onChange={(event) => setCourseDescription(event.target.value)}
+              />
+            </label>
+            <button className="practice-primary-button admin-submit-btn" type="submit" disabled={creatingCourse}>
+              {creatingCourse ? "Adding…" : "+ Add course"}
+            </button>
+          </form>
 
-        {isNewCourseFromJson ? (
+          {courseNotice ? <p className="admin-notice" role="status">{courseNotice}</p> : null}
+
+          {data?.subjects.length ? (
+            <div className="admin-card-list admin-courses-list">
+              {data.subjects.map((course) => (
+                <article className="admin-item-card" key={course.id}>
+                  <div className="admin-item-head">
+                    <div>
+                      <strong>{course.name}</strong>
+                      <small>
+                        <code>{course.slug}</code> · {course.questionCount} questions
+                      </small>
+                    </div>
+                    <select
+                      className="admin-inline-select"
+                      value={course.stream}
+                      disabled={busyCourseId === course.id}
+                      aria-label={`Stream for ${course.name}`}
+                      onChange={(event) => void handleCourseStreamChange(course, event.target.value as AcademicStream)}
+                    >
+                      {STREAM_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="admin-item-actions">
+                    <Link className="admin-action" href={`/subjects/${course.slug}`}>
+                      Open course ↗
+                    </Link>
+                    <button
+                      type="button"
+                      className="admin-action admin-action-danger"
+                      disabled={busyCourseId === course.id || course.questionCount > 0}
+                      title={course.questionCount > 0 ? "Cannot delete a course with questions" : "Delete empty course"}
+                      onClick={() => void handleDeleteCourse(course)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="admin-empty-box">No courses yet. Add your first course above or upload JSON.</p>
+          )}
+        </section>
+      ) : null}
+
+      {/* TAB 4: Upload JSON */}
+      {activeTab === "upload" ? (
+        <section className="admin-panel" aria-labelledby="import-title">
+          <div className="admin-panel-heading">
+            <div>
+              <p className="eyebrow">QUESTION BANK</p>
+              <h2 id="import-title">Upload question JSON</h2>
+            </div>
+            <a
+              className="text-link"
+              href={`data:application/json;charset=utf-8,${encodeURIComponent(templateJson)}`}
+              download="euee-question-template.json"
+            >
+              Template ↗
+            </a>
+          </div>
+          <p className="admin-panel-copy">
+            Every uploaded JSON creates its own <strong>separate exam paper</strong> (never merges same-year uploads). Supports both ESSLCE and original formats.
+          </p>
+
           <div className="admin-target-fields">
             <label className="admin-field">
-              <span>Stream for new course “{currentQuestion?.subjectName}”</span>
-              <select
-                value={importNewCourseStream}
-                onChange={(event) => setImportNewCourseStream(event.target.value as AcademicStream)}
-              >
-                {STREAM_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              <span>Exam / paper label (optional)</span>
+              <input
+                type="text"
+                placeholder="e.g. Morning Paper, Set 2 (leave blank to auto-number)"
+                value={examTitle}
+                onChange={(event) => setExamTitle(event.target.value)}
+              />
             </label>
           </div>
-        ) : null}
 
-        <label className="admin-file-picker">
-          <span aria-hidden="true">↑</span>
-          <span>
-            {readingFile ? "Reading JSON…" : "Choose a JSON file"}
-            <small>Maximum size: 2 MB · supports array [...] or {"{ \"questions\": [...] }"}</small>
-          </span>
-          <input
-            type="file"
-            accept="application/json,.json"
-            disabled={readingFile || savingImport}
-            onChange={(event) => {
-              void prepareFile(event.target.files?.[0]);
-              event.currentTarget.value = "";
-            }}
-          />
-        </label>
-
-        <details className="admin-paste-details">
-          <summary>Or paste JSON directly</summary>
-          <textarea
-            className="admin-json-textarea"
-            rows={7}
-            placeholder='[{"question":"...","options":{"A":"...","B":"...","C":"...","D":"..."},"correctAnswer":"B","subject":"Economics","topic":"Fiscal Policy","year":2026,"month":"July","source":"ESSLCE 2026 July","difficulty":"easy"}]'
-            value={pastedJson}
-            onChange={(event) => setPastedJson(event.target.value)}
-          />
-          <button
-            type="button"
-            className="admin-action"
-            onClick={handlePreviewPastedJson}
-          >
-            Preview pasted JSON
-          </button>
-        </details>
-
-        {notice ? <p className="admin-notice" role="status">{notice}</p> : null}
-
-        {preview && currentQuestion ? (
-          <div className="admin-question-preview">
-            {/* Prominent top Save bar so admin never has to scroll to save */}
-            <div className="admin-import-top-bar">
-              <div>
-                <strong>
-                  {preview.questions.length} question{preview.questions.length === 1 ? "" : "s"} ready
-                </strong>
-                <small className="admin-muted">Target: {currentCourseLabel}</small>
-              </div>
-              {preview.saved ? (
-                <div className="admin-row-actions">
-                  <span className="admin-saved-label" role="status">✓ Saved!</span>
-                  {practiceSubjectSlug ? (
-                    <Link className="admin-action" href={`/subjects/${practiceSubjectSlug}/practice`}>
-                      View course ↗
-                    </Link>
-                  ) : null}
-                </div>
-              ) : (
-                <button
-                  className="practice-primary-button"
-                  type="button"
-                  disabled={savingImport}
-                  onClick={() => void saveImport()}
-                >
-                  {savingImport
-                    ? "Saving…"
-                    : `Save ${preview.questions.length} question${preview.questions.length === 1 ? "" : "s"}`}
-                </button>
-              )}
-            </div>
-
-            <div className="admin-preview-badges">
-              <span>
-                Question {previewIndex + 1} of {preview.questions.length}
-              </span>
-              <span>{currentQuestion.subjectName ?? currentCourseLabel}</span>
-              {currentQuestion.topicName ? <span>{currentQuestion.topicName}</span> : null}
-              {currentQuestion.source ? <span>{currentQuestion.source}</span> : null}
-              {currentExam ? (
-                <span>
-                  {currentExam.name} {currentExam.year}
-                </span>
-              ) : null}
-              <span>{currentQuestion.difficulty}</span>
-              <span>Answer: {currentQuestion.correctAnswer}</span>
-            </div>
-
-            <div className="admin-preview-question-text">
-              <MathContent content={currentQuestion.questionText} />
-            </div>
-
-            {currentQuestion.imageUrl ? (
-              <Image
-                className="admin-preview-image"
-                src={currentQuestion.imageUrl}
-                alt="Question illustration"
-                width={1200}
-                height={800}
-                unoptimized
-              />
-            ) : null}
-
-            <div className="admin-preview-options" aria-label="Answer options">
-              {(["A", "B", "C", "D"] as const).map((answer) => (
-                <div
-                  className={`admin-preview-option${answer === currentQuestion.correctAnswer ? " is-answer" : ""}`}
-                  key={answer}
-                >
-                  <strong>{answer}.</strong>
-                  <MathContent content={currentQuestion.options[answer]} />
-                </div>
-              ))}
-            </div>
-
-            {currentQuestion.explanation ? (
-              <div className="admin-preview-explanation">
-                <strong>Explanation: </strong>
-                <MathContent content={currentQuestion.explanation} />
-              </div>
-            ) : null}
-
-            <div className="admin-preview-navigation">
-              <button
-                className="admin-action"
-                type="button"
-                disabled={previewIndex === 0}
-                onClick={() => setPreviewIndex((index) => index - 1)}
-              >
-                ← Previous question
-              </button>
-              <button
-                className="admin-action"
-                type="button"
-                disabled={previewIndex === preview.questions.length - 1}
-                onClick={() => setPreviewIndex((index) => index + 1)}
-              >
-                Next question →
-              </button>
-            </div>
-
-            <div className="admin-import-actions">
-              {preview.saved ? (
-                <>
-                  <span className="admin-saved-label" role="status">
-                    ✓ Saved to the question bank and visible to students
-                  </span>
-                  {practiceSubjectSlug ? (
-                    <Link className="text-link" href={`/subjects/${practiceSubjectSlug}/practice`}>
-                      Practice this course ↗
-                    </Link>
-                  ) : null}
-                </>
-              ) : (
-                <button
-                  className="practice-primary-button"
-                  type="button"
-                  disabled={savingImport}
-                  onClick={() => void saveImport()}
-                >
-                  {savingImport
-                    ? "Saving questions…"
-                    : `Save ${preview.questions.length} question${preview.questions.length === 1 ? "" : "s"}`}
-                </button>
-              )}
-              <span className="admin-muted">
-                Question number: {currentQuestion.questionNumber ?? previewIndex + 1}
-              </span>
-            </div>
-          </div>
-        ) : null}
-      </section>
-
-      {/* Add & Manage Courses */}
-      <section className="admin-panel" aria-labelledby="courses-title">
-        <div className="admin-panel-heading">
-          <div>
-            <p className="eyebrow">COURSES &amp; STREAMS</p>
-            <h2 id="courses-title">Add course name</h2>
-          </div>
-          <span className="admin-muted">{data?.subjects.length ?? 0} total</span>
-        </div>
-        <p className="admin-panel-copy">
-          Create courses under <strong>Natural Science</strong>, <strong>Social Science</strong>, or <strong>Both Streams</strong>. Students see them immediately after selecting a stream.
-        </p>
-
-        <form className="admin-course-form" onSubmit={(event) => void handleCreateCourse(event)}>
-          <label className="admin-field">
-            <span>Course name</span>
-            <input
-              type="text"
-              required
-              placeholder="e.g. Biology, History, Economics"
-              value={courseName}
-              onChange={(event) => {
-                const next = event.target.value;
-                setCourseName(next);
-                if (!slugTouched) setCourseSlug(slugifyCourseName(next));
-              }}
-            />
-          </label>
-          <label className="admin-field">
-            <span>Stream</span>
-            <select
-              value={courseStream}
-              onChange={(event) => setCourseStream(event.target.value as AcademicStream)}
+          <div className="admin-target-modes" role="radiogroup" aria-label="Course assignment mode">
+            <button
+              type="button"
+              className={`admin-mode-pill${targetMode === "from_json" ? " active" : ""}`}
+              onClick={() => setTargetMode("from_json")}
             >
-              {STREAM_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="admin-field">
-            <span>Slug (URL id)</span>
+              Auto from JSON
+            </button>
+            <button
+              type="button"
+              className={`admin-mode-pill${targetMode === "existing" ? " active" : ""}`}
+              onClick={() => setTargetMode("existing")}
+            >
+              Existing course
+            </button>
+            <button
+              type="button"
+              className={`admin-mode-pill${targetMode === "new" ? " active" : ""}`}
+              onClick={() => setTargetMode("new")}
+            >
+              + New course
+            </button>
+          </div>
+
+          {targetMode === "existing" ? (
+            <div className="admin-target-fields">
+              <label className="admin-field">
+                <span>Target course</span>
+                <select
+                  value={selectedCourseSlug}
+                  onChange={(event) => setSelectedCourseSlug(event.target.value)}
+                >
+                  {data?.subjects.length ? (
+                    data.subjects.map((subject) => (
+                      <option key={subject.id} value={subject.slug}>
+                        {subject.name} — {getStreamLabel(subject.stream)} ({subject.questionCount} q)
+                      </option>
+                    ))
+                  ) : (
+                    <option value="">No courses yet</option>
+                  )}
+                </select>
+              </label>
+            </div>
+          ) : null}
+
+          {targetMode === "new" ? (
+            <div className="admin-target-fields admin-target-fields-2">
+              <label className="admin-field">
+                <span>New course name</span>
+                <input
+                  type="text"
+                  placeholder="e.g. Economics"
+                  value={importNewCourseName}
+                  onChange={(event) => setImportNewCourseName(event.target.value)}
+                />
+              </label>
+              <label className="admin-field">
+                <span>Stream</span>
+                <select
+                  value={importNewCourseStream}
+                  onChange={(event) => setImportNewCourseStream(event.target.value as AcademicStream)}
+                >
+                  {STREAM_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          ) : null}
+
+          {isNewCourseFromJson ? (
+            <div className="admin-target-fields">
+              <label className="admin-field">
+                <span>Stream for new course “{currentQuestion?.subjectName}”</span>
+                <select
+                  value={importNewCourseStream}
+                  onChange={(event) => setImportNewCourseStream(event.target.value as AcademicStream)}
+                >
+                  {STREAM_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          ) : null}
+
+          <label className="admin-file-picker">
+            <span aria-hidden="true">↑</span>
+            <span>
+              {readingFile ? "Reading JSON…" : "Choose a JSON file"}
+              <small>Max 2 MB · array [...] or {"{ \"questions\": [...] }"}</small>
+            </span>
             <input
-              type="text"
-              placeholder="auto-generated"
-              value={courseSlug}
+              type="file"
+              accept="application/json,.json"
+              disabled={readingFile || savingImport}
               onChange={(event) => {
-                setSlugTouched(true);
-                setCourseSlug(event.target.value.toLowerCase());
+                void prepareFile(event.target.files?.[0]);
+                event.currentTarget.value = "";
               }}
             />
           </label>
-          <label className="admin-field">
-            <span>Description (optional)</span>
-            <input
-              type="text"
-              placeholder="Short note shown on course card"
-              value={courseDescription}
-              onChange={(event) => setCourseDescription(event.target.value)}
+
+          <details className="admin-paste-details">
+            <summary>Or paste JSON directly</summary>
+            <textarea
+              className="admin-json-textarea"
+              rows={7}
+              placeholder='[{"question":"...","options":{"A":"...","B":"...","C":"...","D":"..."},"correctAnswer":"B","subject":"Economics","topic":"Fiscal Policy","year":2026,"month":"July","source":"ESSLCE 2026 July","difficulty":"easy"}]'
+              value={pastedJson}
+              onChange={(event) => setPastedJson(event.target.value)}
             />
-          </label>
-          <button className="practice-primary-button admin-submit-btn" type="submit" disabled={creatingCourse}>
-            {creatingCourse ? "Adding…" : "+ Add course"}
-          </button>
-        </form>
+            <button type="button" className="admin-action" onClick={handlePreviewPastedJson}>
+              Preview pasted JSON
+            </button>
+          </details>
 
-        {courseNotice ? <p className="admin-notice" role="status">{courseNotice}</p> : null}
+          {notice ? <p className="admin-notice" role="status">{notice}</p> : null}
 
-        {data?.subjects.length ? (
-          <div className="admin-table-wrap admin-courses-table">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Course</th>
-                  <th>Stream</th>
-                  <th>Questions</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.subjects.map((course) => (
-                  <tr key={course.id}>
-                    <td>
-                      <strong>{course.name}</strong>
-                      <small>{course.slug}</small>
-                    </td>
-                    <td>
-                      <select
-                        className="admin-inline-select"
-                        value={course.stream}
-                        disabled={busyCourseId === course.id}
-                        aria-label={`Stream for ${course.name}`}
-                        onChange={(event) => void handleCourseStreamChange(course, event.target.value as AcademicStream)}
-                      >
-                        {STREAM_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td>{course.questionCount}</td>
-                    <td>
-                      <div className="admin-row-actions">
-                        <Link className="admin-action" href={`/subjects/${course.slug}`}>
-                          Open
-                        </Link>
-                        <button
-                          type="button"
-                          className="admin-action admin-action-danger"
-                          disabled={busyCourseId === course.id || course.questionCount > 0}
-                          title={course.questionCount > 0 ? "Cannot delete a course with questions" : "Delete empty course"}
-                          onClick={() => void handleDeleteCourse(course)}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
+          {preview && currentQuestion ? (
+            <div className="admin-question-preview">
+              <div className="admin-import-top-bar">
+                <div>
+                  <strong>
+                    {preview.questions.length} question{preview.questions.length === 1 ? "" : "s"} ready
+                  </strong>
+                  <small className="admin-muted">Target: {currentCourseLabel}</small>
+                </div>
+                {preview.saved ? (
+                  <div className="admin-row-actions">
+                    <span className="admin-saved-label" role="status">✓ Saved!</span>
+                    {practiceSubjectSlug ? (
+                      <Link className="admin-action" href={`/subjects/${practiceSubjectSlug}`}>
+                        View course ↗
+                      </Link>
+                    ) : null}
+                  </div>
+                ) : (
+                  <button
+                    className="practice-primary-button"
+                    type="button"
+                    disabled={savingImport}
+                    onClick={() => void saveImport()}
+                  >
+                    {savingImport
+                      ? "Saving…"
+                      : `Save ${preview.questions.length} question${preview.questions.length === 1 ? "" : "s"}`}
+                  </button>
+                )}
+              </div>
+
+              <div className="admin-preview-badges">
+                <span>
+                  Question {previewIndex + 1} of {preview.questions.length}
+                </span>
+                <span>{currentQuestion.subjectName ?? currentCourseLabel}</span>
+                {currentQuestion.topicName ? <span>{currentQuestion.topicName}</span> : null}
+                {currentQuestion.source ? <span>{currentQuestion.source}</span> : null}
+                {currentExam ? <span>{currentExam.name} {currentExam.year}</span> : null}
+                <span>Answer: {currentQuestion.correctAnswer}</span>
+              </div>
+
+              <div className="admin-preview-question-text">
+                <MathContent content={currentQuestion.questionText} />
+              </div>
+
+              {currentQuestion.imageUrl ? (
+                <Image
+                  className="admin-preview-image"
+                  src={currentQuestion.imageUrl}
+                  alt="Question illustration"
+                  width={1200}
+                  height={800}
+                  unoptimized
+                />
+              ) : null}
+
+              <div className="admin-preview-options" aria-label="Answer options">
+                {(["A", "B", "C", "D"] as const).map((answer) => (
+                  <div
+                    className={`admin-preview-option${answer === currentQuestion.correctAnswer ? " is-answer" : ""}`}
+                    key={answer}
+                  >
+                    <strong>{answer}.</strong>
+                    <MathContent content={currentQuestion.options[answer]} />
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="admin-panel-copy">No courses yet. Add your first course above or upload a question JSON file.</p>
-        )}
-      </section>
+              </div>
 
-      {/* Payment Approvals & Subscription Management */}
-      <AdminPaymentsPanel onAccessChanged={() => void loadDashboard()} />
+              {currentQuestion.explanation ? (
+                <div className="admin-preview-explanation">
+                  <strong>Explanation: </strong>
+                  <MathContent content={currentQuestion.explanation} />
+                </div>
+              ) : null}
 
-      {/* Signed-in Students */}
-      <section className="admin-panel" aria-labelledby="users-title">
-        <div className="admin-panel-heading">
-          <div>
-            <p className="eyebrow">ACCOUNTS</p>
-            <h2 id="users-title">Signed-in students</h2>
-          </div>
-          <span className="admin-muted">
-            Showing latest {data?.users.length ?? 0} of {data?.totalUsers ?? 0}
-          </span>
-        </div>
-        {data?.users.length ? (
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Student</th>
-                  <th>Telegram ID</th>
-                  <th>Full Access</th>
-                  <th>Status</th>
-                  <th>Account</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.users.map((user) => (
-                  <tr key={user.id}>
-                    <td>
-                      <strong>{user.display_name || "Student"}</strong>
-                      <small>{user.username ? `@${user.username}` : "No username"}</small>
-                    </td>
-                    <td>{user.telegram_id}</td>
-                    <td>
-                      <AdminGrantAccessControl
-                        userId={user.id}
-                        activePlan={user.active_plan ?? null}
-                        accessExpiresAt={user.access_expires_at ?? null}
-                        onUpdated={(msg) => {
-                          setNotice(msg);
-                          void loadDashboard();
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <span className={`admin-status ${user.is_suspended ? "suspended" : "active"}`}>
-                        {user.is_suspended ? "Suspended" : "Active"}
-                      </span>
-                    </td>
-                    <td>
-                      <button
-                        className="admin-action"
-                        type="button"
-                        disabled={busyUserId === user.id}
-                        onClick={() => void setSuspended(user)}
-                      >
-                        {busyUserId === user.id ? "Saving…" : user.is_suspended ? "Reactivate" : "Suspend"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="admin-panel-copy">No signed-in students yet.</p>
-        )}
-      </section>
-      <div className="admin-footer">
-        <span>Courses &amp; JSON question import</span>
-        <span>Available slugs: {data?.subjects.map((subject) => subject.slug).join(", ") || "none"}</span>
-      </div>
+              <div className="admin-preview-navigation">
+                <button
+                  className="admin-action"
+                  type="button"
+                  disabled={previewIndex === 0}
+                  onClick={() => setPreviewIndex((index) => index - 1)}
+                >
+                  ← Previous
+                </button>
+                <button
+                  className="admin-action"
+                  type="button"
+                  disabled={previewIndex === preview.questions.length - 1}
+                  onClick={() => setPreviewIndex((index) => index + 1)}
+                >
+                  Next →
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -957,21 +1048,7 @@ function PageHeader() {
     <div className="page-intro admin-page-intro">
       <p className="eyebrow">EUEE PREP</p>
       <h1>Admin dashboard</h1>
-      <p className="welcome-copy">Upload question JSON (auto-creates courses &amp; topics), manage streams, and control student access.</p>
+      <p className="welcome-copy">Approve payments, edit or revoke student access, manage courses, and upload exams.</p>
     </div>
-  );
-}
-
-function Stat({ label, value, icon }: { label: string; value: number; icon: string }) {
-  return (
-    <article className="admin-stat">
-      <span className="admin-stat-icon" aria-hidden="true">
-        {icon}
-      </span>
-      <div>
-        <strong>{value.toLocaleString()}</strong>
-        <small>{label}</small>
-      </div>
-    </article>
   );
 }
