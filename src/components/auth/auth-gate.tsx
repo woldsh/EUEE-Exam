@@ -24,8 +24,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <div className="page-wrap auth-message">
         <p className="eyebrow">TELEGRAM MINI APP</p>
-        <h1 className="auth-title">Open EUEE Prep in Telegram</h1>
-        <p className="welcome-copy">Your study space uses your verified Telegram account. Open this Mini App from the EUEE Prep bot to continue.</p>
+        <h1 className="auth-title">Open EUEE Ace in Telegram</h1>
+        <p className="welcome-copy">Your study space uses your verified Telegram account. Open this Mini App from the EUEE Ace bot to continue.</p>
       </div>
     );
   }

@@ -1046,7 +1046,7 @@ export function AdminDashboard() {
 function PageHeader() {
   return (
     <div className="page-intro admin-page-intro">
-      <p className="eyebrow">EUEE PREP</p>
+      <p className="eyebrow">EUEE ACE</p>
       <h1>Admin dashboard</h1>
       <p className="welcome-copy">Approve payments, edit or revoke student access, manage courses, and upload exams.</p>
     </div>

@@ -13,8 +13,8 @@ export type Database = {
   public: {
     Tables: {
       users: Table<
-        { id: string; telegram_id: string; display_name: string | null; username: string | null; locale: string | null; is_suspended: boolean; created_at: string; updated_at: string },
-        { id: string; telegram_id: string; display_name?: string | null; username?: string | null; locale?: string | null; is_suspended?: boolean; created_at?: string; updated_at?: string }
+        { id: string; telegram_id: string; display_name: string | null; username: string | null; locale: string | null; is_suspended: boolean; referred_by?: string | null; created_at: string; updated_at: string },
+        { id: string; telegram_id: string; display_name?: string | null; username?: string | null; locale?: string | null; is_suspended?: boolean; referred_by?: string | null; created_at?: string; updated_at?: string }
       >;
       subjects: Table<
         { id: string; name: string; slug: string; description: string | null; stream: AcademicStream; created_at: string; updated_at: string },
@@ -80,6 +80,54 @@ export type Database = {
           reviewed_at?: string | null;
           starts_at?: string | null;
           expires_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        }
+      >;
+      referral_earnings: Table<
+        {
+          id: string;
+          referrer_id: string;
+          referred_user_id: string;
+          subscription_request_id: string;
+          amount_etb: number;
+          created_at: string;
+        },
+        {
+          id?: string;
+          referrer_id: string;
+          referred_user_id: string;
+          subscription_request_id: string;
+          amount_etb: number;
+          created_at?: string;
+        }
+      >;
+      withdrawal_requests: Table<
+        {
+          id: string;
+          user_id: string;
+          wallet: string;
+          amount_etb: number;
+          payout_method: "telebirr" | "cbe";
+          account_details: string;
+          status: "pending" | "paid" | "rejected";
+          admin_note: string | null;
+          reviewed_by: string | null;
+          reviewed_at: string | null;
+          created_at: string;
+          updated_at: string;
+        },
+        {
+          id?: string;
+          user_id: string;
+          wallet?: string;
+          amount_etb: number;
+          payout_method: "telebirr" | "cbe";
+          account_details: string;
+          status?: "pending" | "paid" | "rejected";
+          admin_note?: string | null;
+          reviewed_by?: string | null;
+          reviewed_at?: string | null;
           created_at?: string;
           updated_at?: string;
         }

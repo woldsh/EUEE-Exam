@@ -12,6 +12,7 @@ function DesktopNavFallback() {
       <Link href="/subjects" className="nav-link">Streams</Link>
       <Link href="/exams" className="nav-link">Exams</Link>
       <Link href="/practice" className="nav-link">Practice</Link>
+      <Link href="/profile" className="nav-link">Profile</Link>
     </nav>
   );
 }
@@ -22,6 +23,7 @@ function MobileNavFallback() {
       <Link href="/subjects" className="mobile-link"><span className="mobile-label">Streams</span></Link>
       <Link href="/exams" className="mobile-link"><span className="mobile-label">Exams</span></Link>
       <Link href="/practice" className="mobile-link"><span className="mobile-label">Practice</span></Link>
+      <Link href="/profile" className="mobile-link"><span className="mobile-label">Profile</span></Link>
     </nav>
   );
 }
@@ -31,9 +33,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen">
       <header className="site-header">
         <div className="header-inner">
-          <Link className="brand" href="/subjects" aria-label="EUEE Prep home">
-            <span className="brand-mark">E</span>
-            <span>EUEE<span className="brand-light"> Prep</span></span>
+          <Link className="brand" href="/subjects" aria-label="EUEE Ace home">
+            <span className="brand-mark">A</span>
+            <span>EUEE<span className="brand-light"> Ace</span></span>
           </Link>
           <Suspense fallback={<DesktopNavFallback />}>
             <DesktopNavLinks />

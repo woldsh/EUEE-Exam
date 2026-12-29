@@ -183,7 +183,7 @@ export async function notifyStudentPaymentDecision({
           "✅ <b>Payment Approved!</b>",
           `Your <b>${escapeHtml(planName)}</b> subscription is now active.`,
           expiryText ? `Full access until: <b>${escapeHtml(expiryText)}</b>` : null,
-          "Open EUEE Prep to access all exams, full questions, and answers.",
+          "Open EUEE Ace to access all exams, full questions, and answers.",
         ]
           .filter(Boolean)
           .join("\n")
@@ -203,7 +203,7 @@ export async function notifyStudentPaymentDecision({
   };
   if (action === "approve" && appUrl) {
     payload.reply_markup = {
-      inline_keyboard: [[{ text: "🚀 Open EUEE Prep", web_app: { url: `${appUrl}/subjects` } }]],
+      inline_keyboard: [[{ text: "🚀 Open EUEE Ace", web_app: { url: `${appUrl}/subjects` } }]],
     };
   }
 
@@ -351,6 +351,58 @@ export async function processSubscriptionDecision(
     planName: data.plan_name,
     expiresAt: data.expires_at,
   });
+
+  // Automatically credit 15% referral commission if this student was invited by another user.
+  try {
+    const { data: userRow } = await admin
+      .from("users")
+      .select("referred_by")
+      .eq("id", existing.user_id)
+      .maybeSingle();
+
+    const referrerId = userRow?.referred_by ?? null;
+    if (referrerId && referrerId !== existing.user_id) {
+      const commission = Number((existing.amount_etb * 0.15).toFixed(2));
+      if (commission > 0) {
+        const earnRes = await admin
+          .from("referral_earnings")
+          .upsert(
+            {
+              referrer_id: referrerId,
+              referred_user_id: existing.user_id,
+              subscription_request_id: data.id,
+              amount_etb: commission,
+            },
+            { onConflict: "subscription_request_id", ignoreDuplicates: true },
+          )
+          .select("id")
+          .maybeSingle();
+
+        if (earnRes.data) {
+          const botToken = process.env.TELEGRAM_BOT_TOKEN;
+          const { data: referrer } = await admin
+            .from("users")
+            .select("telegram_id")
+            .eq("id", referrerId)
+            .maybeSingle();
+          if (botToken && referrer?.telegram_id) {
+            await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                chat_id: referrer.telegram_id,
+                text: `🎉 You earned <b>ETB ${commission.toFixed(2)}</b> in your EUEE Ace referral wallet from an approved payment!`,
+                parse_mode: "HTML",
+              }),
+              cache: "no-store",
+            }).catch(() => undefined);
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: subscription approval already succeeded.
+  }
 
   return { ok: true, request: data, studentTelegramId };
 }

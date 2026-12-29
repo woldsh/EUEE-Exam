@@ -13,6 +13,7 @@ const desktopLinks = [
   },
   { label: "Exams", href: "/exams", match: (path: string) => path === "/exams" },
   { label: "Practice", href: "/practice", match: (path: string) => path === "/practice" },
+  { label: "Profile", href: "/profile", match: (path: string) => path.startsWith("/profile") },
 ];
 
 const mobileLinks = [
@@ -24,9 +25,10 @@ const mobileLinks = [
   },
   { label: "Exams", href: "/exams", match: (path: string) => path === "/exams", icon: "doc" as const },
   { label: "Practice", href: "/practice", match: (path: string) => path === "/practice", icon: "pen" as const },
+  { label: "Profile", href: "/profile", match: (path: string) => path.startsWith("/profile"), icon: "user" as const },
 ];
 
-function NavIcon({ kind }: { kind: "book" | "doc" | "pen" | "admin" }) {
+function NavIcon({ kind }: { kind: "book" | "doc" | "pen" | "user" | "admin" }) {
   if (kind === "book") {
     return (
       <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -48,6 +50,14 @@ function NavIcon({ kind }: { kind: "book" | "doc" | "pen" | "admin" }) {
       <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M12 20h9" />
         <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+      </svg>
+    );
+  }
+  if (kind === "user") {
+    return (
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
       </svg>
     );
   }
