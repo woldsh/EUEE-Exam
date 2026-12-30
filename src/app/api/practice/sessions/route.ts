@@ -1,7 +1,8 @@
 import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/require-user";
-import { FREE_QUESTION_LIMIT } from "@/lib/subscriptions";
+import { inferStreamFromSlug, isAcademicStream } from "@/lib/streams";
+import { FREE_QUESTION_LIMIT, hasStreamAccess } from "@/lib/subscriptions";
 import { getUserAccessStatus } from "@/lib/subscriptions-server";
 
 const QUESTION_COUNTS = new Set([10, 20, 50]);
@@ -114,16 +115,18 @@ export async function POST(request: Request) {
   const { supabase, admin, userId } = check.context;
   const { data: subject, error: subjectError } = await supabase
     .from("subjects")
-    .select("id")
+    .select("id, slug, stream")
     .eq("slug", body.subjectSlug.trim())
     .maybeSingle();
   if (subjectError) return NextResponse.json({ error: "The subject could not be loaded." }, { status: 503 });
   if (!subject) return NextResponse.json({ error: "Subject not found." }, { status: 404 });
 
+  const courseStream = isAcademicStream(subject.stream) ? subject.stream : inferStreamFromSlug(subject.slug);
   const access = await getUserAccessStatus(admin, userId);
+  const hasCourseAccess = hasStreamAccess(access, courseStream);
 
   const candidates: { id: string }[] = [];
-  if (!access.hasFullAccess) {
+  if (!hasCourseAccess) {
     const { data, error } = await supabase
       .from("questions")
       .select("id")

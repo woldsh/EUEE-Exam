@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { getStreamLabel, type StreamSlug } from "@/lib/streams";
 import {
   PAYMENT_METHODS,
   SUBSCRIPTION_PLANS,
@@ -24,6 +25,9 @@ export function SubscribeClient({
 }) {
   const [plans, setPlans] = useState<readonly SubscriptionPlan[]>(SUBSCRIPTION_PLANS);
   const [access, setAccess] = useState<UserAccessStatus | null>(null);
+  const [selectedStream, setSelectedStream] = useState<StreamSlug>(
+    streamParam === "social-science" ? "social-science" : "natural-science",
+  );
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("telebirr");
   const [transactionRef, setTransactionRef] = useState("");
@@ -123,6 +127,7 @@ export function SubscribeClient({
     try {
       const formData = new FormData();
       formData.append("planCode", selectedPlan.code);
+      formData.append("stream", selectedStream);
       formData.append("paymentMethod", paymentMethod);
       if (ref) formData.append("transactionReference", ref);
       if (courseSlug) formData.append("subjectSlug", courseSlug);
@@ -225,10 +230,30 @@ export function SubscribeClient({
               </svg>
             </span>
             <div>
-              <h2>Unlock {courseName ?? "Full Access"}</h2>
-              <p>Choose a plan below for full access to all exams, questions, and answers.</p>
+              <h2>Unlock {getStreamLabel(selectedStream)}</h2>
+              <p>
+                {courseName ? `Subscribing unlocks ${courseName} and all exams in ${getStreamLabel(selectedStream)}.` : `Choose your stream and plan below. Subscribing unlocks all exams, questions & answers in ${getStreamLabel(selectedStream)}.`}
+              </p>
             </div>
           </section>
+
+          <div className="sub-stream-picker" role="radiogroup" aria-label="Select stream to unlock">
+            {(["natural-science", "social-science"] as const).map((slug) => {
+              const active = selectedStream === slug;
+              return (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  key={slug}
+                  className={`sub-stream-btn${active ? " active" : ""}`}
+                  onClick={() => setSelectedStream(slug)}
+                >
+                  {slug === "natural-science" ? "🔬 Natural Science" : "🌍 Social Science"}
+                </button>
+              );
+            })}
+          </div>
 
           <div className="sub-section-head">
             <div>
@@ -253,7 +278,7 @@ export function SubscribeClient({
                     </svg>
                     {plan.durationLabel}
                   </span>
-                  <span className="sub-chip is-blue">{courseName ?? "All Courses"}</span>
+                  <span className="sub-chip is-blue">{getStreamLabel(selectedStream)}</span>
                 </div>
                 <div className="sub-plan-price">
                   <strong>ETB {plan.amountEtb}</strong>
@@ -288,7 +313,7 @@ export function SubscribeClient({
             <span>Payment amount</span>
             <strong>ETB {selectedPlan.amountEtb}</strong>
             <small>
-              {selectedPlan.name} · {selectedPlan.durationLabel}
+              {getStreamLabel(selectedStream)} · {selectedPlan.name} · {selectedPlan.durationLabel}
             </small>
           </div>
 

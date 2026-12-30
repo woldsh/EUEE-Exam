@@ -1,4 +1,6 @@
 import type { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import type { AcademicStream } from "@/lib/supabase/database.types";
+import { getStreamLabel } from "@/lib/streams";
 import { isMissingSubscriptionTableError } from "@/lib/subscriptions";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
@@ -27,6 +29,7 @@ export async function notifyAdminsOfPaymentRequest({
   studentUsername,
   studentTelegramId,
   courseName,
+  stream = "both",
   planName,
   amountEtb,
   paymentMethod,
@@ -39,6 +42,7 @@ export async function notifyAdminsOfPaymentRequest({
   studentUsername: string | null;
   studentTelegramId: string;
   courseName: string | null;
+  stream?: AcademicStream;
   planName: string;
   amountEtb: number;
   paymentMethod: "telebirr" | "cbe";
@@ -59,6 +63,7 @@ export async function notifyAdminsOfPaymentRequest({
     `👤 User ID: <code>${escapeHtml(studentTelegramId)}</code>`,
     `🗣 Name: <b>${escapeHtml(studentName)}</b>`,
     `🔗 Username: ${usernameDisplay}`,
+    `🌊 Stream: <b>${escapeHtml(getStreamLabel(stream))}</b>`,
     courseName ? `📚 Course: ${escapeHtml(courseName)}` : null,
     `📦 Plan: <b>${escapeHtml(planName)}</b>`,
     `💰 Amount: <b>${amountEtb} ETB</b>`,
@@ -162,12 +167,14 @@ export async function notifyStudentPaymentDecision({
   studentTelegramId,
   action,
   planName,
+  stream,
   expiresAt,
   adminNote,
 }: {
   studentTelegramId: string | null | undefined;
   action: "approve" | "reject";
   planName: string;
+  stream?: AcademicStream;
   expiresAt?: string | null;
   adminNote?: string | null;
 }): Promise<void> {
@@ -176,12 +183,13 @@ export async function notifyStudentPaymentDecision({
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
   const expiryText = expiresAt ? new Date(expiresAt).toLocaleDateString() : null;
+  const streamText = stream ? ` (${getStreamLabel(stream)})` : "";
 
   const text =
     action === "approve"
       ? [
           "✅ <b>Payment Approved!</b>",
-          `Your <b>${escapeHtml(planName)}</b> subscription is now active.`,
+          `Your <b>${escapeHtml(planName)}${escapeHtml(streamText)}</b> subscription is now active.`,
           expiryText ? `Full access until: <b>${escapeHtml(expiryText)}</b>` : null,
           "Open EUEE Exam to access all exams, full questions, and answers.",
         ]
@@ -256,7 +264,7 @@ export async function processSubscriptionDecision(
 ): Promise<DecisionResult> {
   const { data: existing, error: fetchError } = await admin
     .from("subscription_requests")
-    .select("id, user_id, plan_name, amount_etb, duration_days, status")
+    .select("id, user_id, stream, plan_name, amount_etb, duration_days, status")
     .eq("id", requestId)
     .maybeSingle();
 
@@ -308,14 +316,15 @@ export async function processSubscriptionDecision(
     return { ok: true, request: data, studentTelegramId };
   }
 
-  // Approve: extend from active expiration if user already has access.
+  // Approve: extend from active expiration of the same stream (or 'both') if user already has it.
   let startFrom = now;
   const { data: activeSub } = await admin
     .from("subscription_requests")
-    .select("expires_at")
+    .select("expires_at, stream")
     .eq("user_id", existing.user_id)
     .eq("status", "approved")
     .gt("expires_at", now.toISOString())
+    .in("stream", existing.stream === "both" ? ["both"] : [existing.stream, "both"])
     .order("expires_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -349,6 +358,7 @@ export async function processSubscriptionDecision(
     studentTelegramId,
     action: "approve",
     planName: data.plan_name,
+    stream: existing.stream,
     expiresAt: data.expires_at,
   });
 

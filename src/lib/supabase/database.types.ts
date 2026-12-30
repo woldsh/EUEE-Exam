@@ -49,6 +49,7 @@ export type Database = {
           id: string;
           user_id: string;
           subject_id: string | null;
+          stream: AcademicStream;
           plan_code: "monthly" | "quarterly" | "yearly";
           plan_name: string;
           amount_etb: number;
@@ -68,6 +69,7 @@ export type Database = {
           id?: string;
           user_id: string;
           subject_id?: string | null;
+          stream?: AcademicStream;
           plan_code: "monthly" | "quarterly" | "yearly";
           plan_name: string;
           amount_etb: number;

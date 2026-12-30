@@ -102,6 +102,7 @@ async function CourseHubContent({ params, searchParams }: Props) {
         <SubscribeBanner
           courseSlug={course.slug}
           courseName={course.name}
+          courseStream={isAcademicStream(course.stream) ? course.stream : "both"}
           streamParam={streamDef?.slug ?? null}
         />
 

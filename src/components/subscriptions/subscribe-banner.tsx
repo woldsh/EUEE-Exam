@@ -2,15 +2,20 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { getStreamLabel } from "@/lib/streams";
+import type { AcademicStream } from "@/lib/supabase/database.types";
+import { hasStreamAccess } from "@/lib/subscriptions";
 import type { UserAccessStatus } from "@/lib/subscriptions-server";
 
 export function SubscribeBanner({
   courseSlug,
   courseName,
+  courseStream = "both",
   streamParam,
 }: {
   courseSlug: string;
   courseName: string;
+  courseStream?: AcademicStream;
   streamParam?: string | null;
 }) {
   const [access, setAccess] = useState<UserAccessStatus | null>(null);
@@ -28,21 +33,37 @@ export function SubscribeBanner({
     };
   }, []);
 
+  const targetStream =
+    streamParam === "natural-science" || streamParam === "social-science"
+      ? streamParam
+      : courseStream === "natural-science" || courseStream === "social-science"
+        ? courseStream
+        : null;
+
   const query = new URLSearchParams({ course: courseSlug });
-  if (streamParam) query.set("stream", streamParam);
+  if (targetStream) query.set("stream", targetStream);
   const subscribeHref = `/subscribe?${query.toString()}`;
 
-  if (access?.hasFullAccess) {
+  const unlockedForCourse = hasStreamAccess(access, courseStream);
+
+  if (unlockedForCourse && access) {
+    const matchingPlan =
+      access.activePlans?.find(
+        (p) => p.stream === "both" || (courseStream !== "both" && p.stream === courseStream),
+      ) ?? access.activePlan;
+
     return (
       <div className="sub-active-card" role="status">
         <span className="sub-active-icon" aria-hidden="true">✓</span>
         <div>
-          <strong>Full Access Unlocked</strong>
+          <strong>
+            {targetStream ? `${getStreamLabel(targetStream)} Unlocked` : "Access Unlocked"}
+          </strong>
           <small>
             {access.isAdmin
-              ? "Admin access active for all exams & questions."
-              : access.activePlan
-                ? `${access.activePlan.planName} plan active until ${new Date(access.activePlan.expiresAt).toLocaleDateString()}.`
+              ? "Admin access active for all streams & exams."
+              : matchingPlan
+                ? `${matchingPlan.planName} (${getStreamLabel(matchingPlan.stream)}) until ${new Date(matchingPlan.expiresAt).toLocaleDateString()}.`
                 : `All ${courseName} exams & questions unlocked.`}
           </small>
         </div>
@@ -50,15 +71,20 @@ export function SubscribeBanner({
     );
   }
 
-  if (access?.pendingRequest) {
+  if (
+    access?.pendingRequest &&
+    (!targetStream ||
+      access.pendingRequest.stream === "both" ||
+      access.pendingRequest.stream === targetStream)
+  ) {
     return (
       <div className="sub-pending-card" role="status">
         <span className="sub-banner-icon is-pending" aria-hidden="true">⏳</span>
         <div className="sub-banner-copy">
           <strong>Payment Verification Pending</strong>
           <small>
-            {access.pendingRequest.planName} (ETB {access.pendingRequest.amountEtb}) · Ref:{" "}
-            <code>{access.pendingRequest.transactionReference}</code>
+            {getStreamLabel(access.pendingRequest.stream)} · {access.pendingRequest.planName} (ETB{" "}
+            {access.pendingRequest.amountEtb})
           </small>
         </div>
         <Link href={subscribeHref} className="sub-banner-btn is-muted">
@@ -78,7 +104,9 @@ export function SubscribeBanner({
           </svg>
         </span>
         <div className="sub-banner-copy">
-          <strong>Unlock Full Access!</strong>
+          <strong>
+            {targetStream ? `Unlock ${getStreamLabel(targetStream)}!` : "Unlock Full Access!"}
+          </strong>
           <small>All exams &amp; answers in one plan.</small>
         </div>
         <Link href={subscribeHref} className="sub-banner-btn">

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { CourseTopicGroup, ExamPaperGroup } from "@/lib/exams";
-import { FREE_QUESTION_LIMIT } from "@/lib/subscriptions";
+import type { AcademicStream } from "@/lib/supabase/database.types";
+import { FREE_QUESTION_LIMIT, hasStreamAccess } from "@/lib/subscriptions";
 import type { UserAccessStatus } from "@/lib/subscriptions-server";
 
 type TabMode = "year" | "topic";
@@ -21,6 +22,7 @@ function LockIcon() {
 export function ExamYearPicker({
   courseName,
   courseSlug,
+  courseStream = "both",
   streamParam,
   papers,
   topics,
@@ -28,6 +30,7 @@ export function ExamYearPicker({
 }: {
   courseName: string;
   courseSlug: string;
+  courseStream?: AcademicStream;
   streamParam: string | null;
   papers: ExamPaperGroup[];
   topics: CourseTopicGroup[];
@@ -44,13 +47,13 @@ export function ExamYearPicker({
     void fetch("/api/subscriptions", { cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<UserAccessStatus>) : null))
       .then((body) => {
-        if (active && body) setHasFullAccess(Boolean(body.hasFullAccess));
+        if (active && body) setHasFullAccess(hasStreamAccess(body, courseStream));
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, []);
+  }, [courseStream]);
 
   const streamSuffix = streamParam ? `&stream=${encodeURIComponent(streamParam)}` : "";
   const backHref = streamParam

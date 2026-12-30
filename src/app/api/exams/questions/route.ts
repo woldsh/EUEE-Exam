@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/require-user";
 import { loadCourseExamGroups } from "@/lib/exam-groups-server";
-import { FREE_QUESTION_LIMIT } from "@/lib/subscriptions";
+import { inferStreamFromSlug, isAcademicStream } from "@/lib/streams";
+import { FREE_QUESTION_LIMIT, hasStreamAccess } from "@/lib/subscriptions";
 import { getUserAccessStatus } from "@/lib/subscriptions-server";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
   const { admin, userId } = check.context;
   const { data: subject, error: subjectError } = await admin
     .from("subjects")
-    .select("id, name, slug")
+    .select("id, name, slug, stream")
     .eq("slug", subjectSlug)
     .maybeSingle();
 
@@ -41,10 +42,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Course not found." }, { status: 404 });
   }
 
+  const courseStream = isAcademicStream(subject.stream) ? subject.stream : inferStreamFromSlug(subject.slug);
   const access = await getUserAccessStatus(admin, userId);
+  const hasCourseAccess = hasStreamAccess(access, courseStream);
 
-  // Enforce locked papers server-side for users without active subscription / admin access.
-  if (!access.hasFullAccess) {
+  // Enforce locked papers server-side for users without access to THIS course's stream.
+  if (!hasCourseAccess) {
     if (topicId) {
       return NextResponse.json(
         {
@@ -114,7 +117,7 @@ export async function GET(request: Request) {
     query = query.eq("topic_id", topicId);
   }
 
-  const limit = access.hasFullAccess ? 500 : FREE_QUESTION_LIMIT;
+  const limit = hasCourseAccess ? 500 : FREE_QUESTION_LIMIT;
   const { data: rows, count: totalCount, error: rowsError } = await query
     .order("question_number", { ascending: true, nullsFirst: false })
     .order("created_at", { ascending: true })
@@ -142,7 +145,7 @@ export async function GET(request: Request) {
   }[];
 
   const totalQuestions = totalCount ?? rawRows.length;
-  const isTruncated = !access.hasFullAccess && totalQuestions > rawRows.length;
+  const isTruncated = !hasCourseAccess && totalQuestions > rawRows.length;
 
   let durationMinutes = 180;
   const resolvedExamId = examId ?? rawRows.find((r) => r.exam_id)?.exam_id ?? null;
@@ -193,7 +196,8 @@ export async function GET(request: Request) {
       totalQuestions,
       freeLimit: FREE_QUESTION_LIMIT,
       durationMinutes,
-      hasFullAccess: access.hasFullAccess,
+      hasFullAccess: hasCourseAccess,
+      courseStream,
       locked: false,
       isTruncated,
     },

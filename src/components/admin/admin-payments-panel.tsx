@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getStreamLabel, STREAM_OPTIONS } from "@/lib/streams";
+import type { AcademicStream } from "@/lib/supabase/database.types";
 import { SUBSCRIPTION_PLANS, type PlanCode, type SubscriptionPlan } from "@/lib/subscriptions";
 
 export type SubscriptionRequestRow = {
@@ -10,6 +12,7 @@ export type SubscriptionRequestRow = {
   student_username: string | null;
   student_telegram_id: string | null;
   course_name: string | null;
+  stream: AcademicStream;
   plan_code: PlanCode;
   plan_name: string;
   amount_etb: number;
@@ -43,6 +46,7 @@ export function AdminPaymentsPanel({
   const [filter, setFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editPlan, setEditPlan] = useState<PlanCode>("monthly");
+  const [editStream, setEditStream] = useState<AcademicStream>("social-science");
   const [editExpiry, setEditExpiry] = useState<string>("");
 
   // Editable subscription plan prices
@@ -136,6 +140,7 @@ export function AdminPaymentsPanel({
         body: JSON.stringify({
           action: "update",
           planCode: editPlan,
+          stream: editStream,
           expiresAt: editExpiry,
         }),
       });
@@ -331,9 +336,9 @@ export function AdminPaymentsPanel({
 
                 <div className="admin-item-meta">
                   <div>
-                    <span>Plan</span>
+                    <span>Plan / Stream</span>
                     <strong>
-                      {req.plan_name} · ETB {req.amount_etb}
+                      {req.plan_name} · {getStreamLabel(req.stream ?? "both")} · ETB {req.amount_etb}
                     </strong>
                   </div>
                   <div>
@@ -376,6 +381,19 @@ export function AdminPaymentsPanel({
                         {SUBSCRIPTION_PLANS.map((p) => (
                           <option key={p.code} value={p.code}>
                             {p.name} (ETB {p.amountEtb})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="admin-field">
+                      <span>Stream</span>
+                      <select
+                        value={editStream}
+                        onChange={(e) => setEditStream(e.target.value as AcademicStream)}
+                      >
+                        {STREAM_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
                           </option>
                         ))}
                       </select>
@@ -439,6 +457,7 @@ export function AdminPaymentsPanel({
                           onClick={() => {
                             setEditingId(req.id);
                             setEditPlan(req.plan_code);
+                            setEditStream(req.stream ?? "both");
                             setEditExpiry(toDateInputValue(req.expires_at));
                           }}
                         >
@@ -481,16 +500,19 @@ export function AdminPaymentsPanel({
 export function AdminGrantAccessControl({
   userId,
   activePlan,
+  activeStream,
   accessExpiresAt,
   onUpdated,
 }: {
   userId: string;
   activePlan: string | null;
+  activeStream?: AcademicStream | null;
   accessExpiresAt: string | null;
   onUpdated: (msg: string, kind?: "ok" | "error") => void;
 }) {
   const [mode, setMode] = useState<"view" | "edit">("view");
   const [planCode, setPlanCode] = useState<PlanCode>("monthly");
+  const [stream, setStream] = useState<AcademicStream>(activeStream ?? "social-science");
   const [expiryDate, setExpiryDate] = useState<string>(toDateInputValue(accessExpiresAt));
   const [busy, setBusy] = useState(false);
 
@@ -500,7 +522,7 @@ export function AdminGrantAccessControl({
       const res = await fetch(`/api/admin/users/${userId}/access`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planCode }),
+        body: JSON.stringify({ planCode, stream }),
       });
       const body = (await res.json()) as { error?: string; granted?: { plan_name: string; expires_at: string } };
       if (!res.ok) throw new Error(body.error ?? "Could not grant access.");
@@ -523,7 +545,7 @@ export function AdminGrantAccessControl({
       const res = await fetch(`/api/admin/users/${userId}/access`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "set", planCode, expiresAt: expiryDate }),
+        body: JSON.stringify({ action: "set", planCode, stream, expiresAt: expiryDate }),
       });
       const body = (await res.json()) as { error?: string; updated?: { plan_name: string; expires_at: string } };
       if (!res.ok) throw new Error(body.error ?? "Could not update access.");
@@ -585,6 +607,18 @@ export function AdminGrantAccessControl({
           </select>
         </label>
         <label className="admin-field">
+          <span>Stream</span>
+          <select
+            value={stream}
+            disabled={busy}
+            onChange={(e) => setStream(e.target.value as AcademicStream)}
+          >
+            {STREAM_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="admin-field">
           <span>Expiry date</span>
           <input
             type="date"
@@ -610,6 +644,17 @@ export function AdminGrantAccessControl({
       <div className="admin-row-actions">
         <select
           className="admin-inline-select"
+          value={stream}
+          disabled={busy}
+          aria-label="Stream to grant"
+          onChange={(e) => setStream(e.target.value as AcademicStream)}
+        >
+          {STREAM_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
+        <select
+          className="admin-inline-select"
           value={planCode}
           disabled={busy}
           aria-label="Plan to grant"
@@ -631,6 +676,7 @@ export function AdminGrantAccessControl({
               onClick={() => {
                 const matched = SUBSCRIPTION_PLANS.find((p) => p.name.toLowerCase() === activePlan.toLowerCase());
                 setPlanCode(matched?.code ?? "monthly");
+                setStream(activeStream ?? "both");
                 setExpiryDate(toDateInputValue(accessExpiresAt));
                 setMode("edit");
               }}

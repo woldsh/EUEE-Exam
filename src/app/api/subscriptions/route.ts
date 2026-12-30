@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/require-user";
 import { getLivePlanByCode } from "@/lib/plans-server";
+import { inferStreamFromSlug, isAcademicStream } from "@/lib/streams";
+import type { AcademicStream } from "@/lib/supabase/database.types";
 import { isMissingSubscriptionTableError, isPaymentMethod } from "@/lib/subscriptions";
 import { getUserAccessStatus } from "@/lib/subscriptions-server";
 import { notifyAdminsOfPaymentRequest } from "@/lib/telegram-payments";
@@ -28,6 +30,7 @@ export async function POST(request: Request) {
 
   let planCodeRaw: unknown = null;
   let paymentMethodRaw: unknown = null;
+  let streamRaw: unknown = null;
   let transactionRefRaw = "";
   let subjectSlugRaw = "";
   let subjectIdRaw = "";
@@ -43,6 +46,7 @@ export async function POST(request: Request) {
     }
     planCodeRaw = formData.get("planCode");
     paymentMethodRaw = formData.get("paymentMethod");
+    streamRaw = formData.get("stream");
     const refVal = formData.get("transactionReference");
     transactionRefRaw = typeof refVal === "string" ? refVal.trim() : "";
     const slugVal = formData.get("subjectSlug");
@@ -76,6 +80,7 @@ export async function POST(request: Request) {
     }
     planCodeRaw = body.planCode;
     paymentMethodRaw = body.paymentMethod;
+    streamRaw = body.stream;
     transactionRefRaw = typeof body.transactionReference === "string" ? body.transactionReference.trim() : "";
     subjectSlugRaw = typeof body.subjectSlug === "string" ? body.subjectSlug.trim().toLowerCase() : "";
     subjectIdRaw = typeof body.subjectId === "string" ? body.subjectId.trim() : "";
@@ -110,23 +115,38 @@ export async function POST(request: Request) {
       : `RECEIPT-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
   let subjectId: string | null = null;
   let courseName: string | null = null;
+  let courseStream: AcademicStream | null = null;
   if (subjectSlugRaw) {
     const { data: subject } = await admin
       .from("subjects")
-      .select("id, name")
+      .select("id, name, slug, stream")
       .eq("slug", subjectSlugRaw)
       .maybeSingle();
     subjectId = subject?.id ?? null;
     courseName = subject?.name ?? null;
+    if (subject) {
+      courseStream = isAcademicStream(subject.stream) ? subject.stream : inferStreamFromSlug(subject.slug);
+    }
   } else if (subjectIdRaw && UUID_PATTERN.test(subjectIdRaw)) {
     const { data: subject } = await admin
       .from("subjects")
-      .select("id, name")
+      .select("id, name, slug, stream")
       .eq("id", subjectIdRaw)
       .maybeSingle();
     subjectId = subject?.id ?? null;
     courseName = subject?.name ?? null;
+    if (subject) {
+      courseStream = isAcademicStream(subject.stream) ? subject.stream : inferStreamFromSlug(subject.slug);
+    }
   }
+
+  // Determine the exact requested stream (single stream: natural-science or social-science).
+  const selectedStream: AcademicStream =
+    streamRaw === "natural-science" || streamRaw === "social-science"
+      ? streamRaw
+      : courseStream === "natural-science" || courseStream === "social-science"
+        ? courseStream
+        : "natural-science";
 
   const { data: studentProfile } = await admin
     .from("users")
@@ -154,6 +174,7 @@ export async function POST(request: Request) {
     .insert({
       user_id: userId,
       subject_id: subjectId,
+      stream: selectedStream,
       plan_code: plan.code,
       plan_name: plan.name,
       amount_etb: plan.amountEtb,
@@ -162,7 +183,7 @@ export async function POST(request: Request) {
       transaction_reference: finalReference,
       status: "pending",
     })
-    .select("id, plan_code, plan_name, amount_etb, duration_days, payment_method, transaction_reference, status, created_at")
+    .select("id, stream, plan_code, plan_name, amount_etb, duration_days, payment_method, transaction_reference, status, created_at")
     .single();
 
   if (error) {
@@ -188,6 +209,7 @@ export async function POST(request: Request) {
     studentUsername: studentProfile?.username ?? null,
     studentTelegramId: studentProfile?.telegram_id ?? "unknown",
     courseName,
+    stream: selectedStream,
     planName: plan.name,
     amountEtb: plan.amountEtb,
     paymentMethod: paymentMethodRaw,

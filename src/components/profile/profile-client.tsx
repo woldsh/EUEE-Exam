@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ErrorState, LoadingState } from "@/components/ui/states";
+import { getStreamLabel } from "@/lib/streams";
 import type { PaymentMethod } from "@/lib/subscriptions";
 import type { UserAccessStatus } from "@/lib/subscriptions-server";
 
@@ -328,21 +329,23 @@ export function ProfileClient() {
           <div className="prof-access-copy">
             <small>Exam access</small>
             <strong>
-              {access.hasFullAccess
-                ? access.isAdmin
-                  ? "Admin Full Access"
-                  : `${access.activePlan?.planName ?? "Full"} Access Active`
-                : "Choose a preparation plan"}
+              {access.isAdmin
+                ? "Admin Full Access"
+                : access.unlockedStreams?.length
+                  ? access.unlockedStreams.length === 2
+                    ? "Natural & Social Science Unlocked"
+                    : `${getStreamLabel(access.unlockedStreams[0])} Unlocked`
+                  : "Choose a preparation plan"}
             </strong>
           </div>
-          <span className={`prof-plan-pill${access.hasFullAccess ? " is-active" : access.pendingRequest ? " is-pending" : ""}`}>
-            {access.hasFullAccess
-              ? access.activePlan
-                ? `Until ${new Date(access.activePlan.expiresAt).toLocaleDateString()}`
-                : "Active"
-              : access.pendingRequest
-                ? "Pending"
-                : "No active plan"}
+          <span className={`prof-plan-pill${access.isAdmin || access.unlockedStreams?.length ? " is-active" : access.pendingRequest ? " is-pending" : ""}`}>
+            {access.isAdmin
+              ? "Active"
+              : access.activePlan
+                ? `${access.activePlan.planName} · ${new Date(access.activePlan.expiresAt).toLocaleDateString()}`
+                : access.pendingRequest
+                  ? `Pending (${getStreamLabel(access.pendingRequest.stream)})`
+                  : "No active plan"}
           </span>
         </div>
         <Link href="/subscribe" className="prof-access-link">

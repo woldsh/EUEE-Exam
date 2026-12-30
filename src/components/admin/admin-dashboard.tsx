@@ -25,6 +25,7 @@ type AdminUser = {
   is_suspended: boolean;
   created_at: string;
   active_plan?: string | null;
+  active_stream?: AcademicStream | null;
   access_expires_at?: string | null;
 };
 type Subject = {
@@ -726,6 +727,7 @@ export function AdminDashboard() {
                       <div className="admin-badges-group">
                         {hasFull ? (
                           <span className="admin-status active">
+                            {user.active_stream ? `${getStreamLabel(user.active_stream)} · ` : ""}
                             {user.active_plan}
                             {user.access_expires_at ? ` · until ${new Date(user.access_expires_at).toLocaleDateString()}` : ""}
                           </span>
@@ -740,6 +742,7 @@ export function AdminDashboard() {
                       <AdminGrantAccessControl
                         userId={user.id}
                         activePlan={user.active_plan ?? null}
+                        activeStream={user.active_stream ?? null}
                         accessExpiresAt={user.access_expires_at ?? null}
                         onUpdated={(msg, kind) => {
                           setStudentNotice({ kind: kind ?? "ok", text: msg });

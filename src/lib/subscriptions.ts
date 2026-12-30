@@ -93,3 +93,16 @@ export function isMissingSubscriptionTableError(
     Boolean(error.message?.includes("subscription_requests"))
   );
 }
+
+export function hasStreamAccess(
+  access: { isAdmin?: boolean; hasFullAccess?: boolean; unlockedStreams?: ("natural-science" | "social-science")[] } | null | undefined,
+  courseStream: "natural-science" | "social-science" | "both",
+): boolean {
+  if (!access) return false;
+  if (access.isAdmin) return true;
+  const unlocked = access.unlockedStreams ?? [];
+  if (courseStream === "both") {
+    return unlocked.length > 0 || Boolean(access.hasFullAccess);
+  }
+  return unlocked.includes(courseStream);
+}

@@ -64,11 +64,11 @@ export async function GET() {
   }
 
   const usersList = usersResult.data ?? [];
-  const activeAccessByUser = new Map<string, { plan_name: string; expires_at: string }>();
+  const activeAccessByUser = new Map<string, { plan_name: string; expires_at: string; stream: string }>();
   if (usersList.length > 0) {
     const subsRes = await admin
       .from("subscription_requests")
-      .select("user_id, plan_name, expires_at")
+      .select("user_id, plan_name, stream, expires_at")
       .in("user_id", usersList.map((u) => u.id))
       .eq("status", "approved")
       .gt("expires_at", new Date().toISOString())
@@ -76,7 +76,11 @@ export async function GET() {
     if (!subsRes.error) {
       for (const row of subsRes.data ?? []) {
         if (row.expires_at && !activeAccessByUser.has(row.user_id)) {
-          activeAccessByUser.set(row.user_id, { plan_name: row.plan_name, expires_at: row.expires_at });
+          activeAccessByUser.set(row.user_id, {
+            plan_name: row.plan_name,
+            expires_at: row.expires_at,
+            stream: isAcademicStream(row.stream) ? row.stream : "both",
+          });
         }
       }
     }
@@ -89,6 +93,7 @@ export async function GET() {
       users: usersList.map((u) => ({
         ...u,
         active_plan: activeAccessByUser.get(u.id)?.plan_name ?? null,
+        active_stream: activeAccessByUser.get(u.id)?.stream ?? null,
         access_expires_at: activeAccessByUser.get(u.id)?.expires_at ?? null,
       })),
       totalUsers: usersResult.count ?? 0,

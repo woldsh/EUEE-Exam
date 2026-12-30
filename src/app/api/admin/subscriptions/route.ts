@@ -10,7 +10,7 @@ export async function GET() {
   const { data: requests, error } = await admin
     .from("subscription_requests")
     .select(
-      "id, user_id, subject_id, plan_code, plan_name, amount_etb, duration_days, payment_method, transaction_reference, status, admin_note, reviewed_at, starts_at, expires_at, created_at",
+      "id, user_id, subject_id, stream, plan_code, plan_name, amount_etb, duration_days, payment_method, transaction_reference, status, admin_note, reviewed_at, starts_at, expires_at, created_at",
     )
     .order("created_at", { ascending: false })
     .limit(200);

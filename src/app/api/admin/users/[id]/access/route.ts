@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { getPlanByCode, isMissingSubscriptionTableError } from "@/lib/subscriptions";
+import { isAcademicStream } from "@/lib/streams";
+import type { AcademicStream } from "@/lib/supabase/database.types";
 import { notifyStudentPaymentDecision } from "@/lib/telegram-payments";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -77,6 +79,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!plan) {
     return NextResponse.json({ error: "Invalid planCode. Use monthly, quarterly, or yearly." }, { status: 400 });
   }
+  const targetStream: AcademicStream = isAcademicStream(body.stream) ? body.stream : "both";
 
   // Edit existing active access (set exact plan &/or custom expiry date without stacking days).
   if (body.action === "set") {
@@ -106,6 +109,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const { data, error } = await admin
         .from("subscription_requests")
         .update({
+          stream: targetStream,
           plan_code: plan.code,
           plan_name: plan.name,
           amount_etb: plan.amountEtb,
@@ -116,7 +120,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           admin_note: "Access edited by admin",
         })
         .eq("id", activeSub.id)
-        .select("id, plan_name, expires_at")
+        .select("id, stream, plan_name, expires_at")
         .single();
 
       if (error) {
@@ -130,6 +134,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .insert({
         user_id: targetUserId,
         subject_id: null,
+        stream: targetStream,
         plan_code: plan.code,
         plan_name: plan.name,
         amount_etb: plan.amountEtb,
@@ -143,7 +148,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         starts_at: now.toISOString(),
         expires_at: targetExpiry.toISOString(),
       })
-      .select("id, plan_name, expires_at")
+      .select("id, stream, plan_name, expires_at")
       .single();
 
     if (error) {
@@ -177,6 +182,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .insert({
       user_id: targetUserId,
       subject_id: null,
+      stream: targetStream,
       plan_code: plan.code,
       plan_name: plan.name,
       amount_etb: plan.amountEtb,
@@ -190,7 +196,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       starts_at: now.toISOString(),
       expires_at: expiresAt.toISOString(),
     })
-    .select("id, plan_name, expires_at")
+    .select("id, stream, plan_name, expires_at")
     .single();
 
   if (error) {
@@ -204,6 +210,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     studentTelegramId: student?.telegram_id,
     action: "approve",
     planName: plan.name,
+    stream: targetStream,
     expiresAt: data.expires_at,
   });
 

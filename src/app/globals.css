@@ -328,6 +328,11 @@ a { color: inherit; text-decoration: none; }
 .sub-hero-icon { display: grid; width: 46px; height: 46px; flex: 0 0 46px; place-items: center; border-radius: 14px; background: #eef4ff; color: #1565c0; }
 .sub-hero-card h2 { margin: 0 0 4px; color: var(--ink); font-size: 18px; font-weight: 850; }
 .sub-hero-card p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.sub-stream-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.sub-stream-btn { min-height: 46px; padding: 0 12px; cursor: pointer; border: 1.5px solid var(--line); border-radius: 15px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 750; box-shadow: var(--ref-shadow); transition: border-color .15s, background-color .15s, color .15s; }
+.sub-stream-btn:hover { border-color: #1565c0; }
+.sub-stream-btn.active { border-color: #1565c0; background: #eef4ff; color: #1565c0; }
+.dark .sub-stream-btn.active { border-color: #60a5fa; background: #1c3152; color: #93c5fd; }
 .sub-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px 0; }
 .sub-section-head h3 { margin: 0; color: var(--ink); font-size: 19px; font-weight: 850; }
 .sub-section-head p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }

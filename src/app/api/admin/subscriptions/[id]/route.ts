@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { getPlanByCode, isMissingSubscriptionTableError } from "@/lib/subscriptions";
+import { isAcademicStream } from "@/lib/streams";
+import type { AcademicStream } from "@/lib/supabase/database.types";
 import { notifyStudentPaymentDecision, processSubscriptionDecision } from "@/lib/telegram-payments";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -116,11 +118,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       parsedExpiry = new Date(Date.now() + plan.durationDays * 24 * 60 * 60 * 1000);
     }
 
+    if (body.stream !== undefined && !isAcademicStream(body.stream)) {
+      return NextResponse.json({ error: "Invalid stream. Use natural-science, social-science, or both." }, { status: 400 });
+    }
+
     const now = new Date().toISOString();
     const updates: {
       status: "approved";
       reviewed_by: string;
       reviewed_at: string;
+      stream?: AcademicStream;
       plan_code?: "monthly" | "quarterly" | "yearly";
       plan_name?: string;
       amount_etb?: number;
@@ -133,6 +140,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       reviewed_at: now,
     };
 
+    if (body.stream !== undefined && isAcademicStream(body.stream)) {
+      updates.stream = body.stream;
+    }
     if (plan) {
       updates.plan_code = plan.code;
       updates.plan_name = plan.name;
@@ -150,7 +160,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       .from("subscription_requests")
       .update(updates)
       .eq("id", id)
-      .select("id, user_id, status, plan_code, plan_name, amount_etb, expires_at, reviewed_at, admin_note")
+      .select("id, user_id, stream, status, plan_code, plan_name, amount_etb, expires_at, reviewed_at, admin_note")
       .maybeSingle();
 
     if (error) {
