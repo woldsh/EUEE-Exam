@@ -262,9 +262,12 @@ export function ExamRunner({
   const currentChoice = selectedAnswers[currentQuestion.id] ?? null;
   const isFlagged = Boolean(flagged[currentQuestion.id]);
   const isAnswerMode = mode === "answers";
-  // In "With answers" mode, clicking an option OR clicking "Show answer" immediately
-  // reveals Correct/Incorrect feedback and the answer explanation below.
-  const isRevealed = isAnswerMode && Boolean(revealedIds[currentQuestion.id] || currentChoice);
+  // In "With answers" mode:
+  // - Before selecting a choice: no feedback, and no "Show answer" button yet.
+  // - After selecting a choice: show Correct/Incorrect on options + "Show answer" button below.
+  // - Clicking "Show answer" toggles the full answer & explanation box below.
+  const showOptionFeedback = isAnswerMode && Boolean(currentChoice);
+  const isExplanationOpen = isAnswerMode && Boolean(revealedIds[currentQuestion.id]);
 
   const imageIsHttps = currentQuestion.imageUrl
     ? (() => {
@@ -499,9 +502,9 @@ export function ExamRunner({
         <div className="exam-options-list" role="radiogroup" aria-label="Answer options">
           {(["A", "B", "C", "D"] as const).map((letter) => {
             const isSelected = currentChoice === letter;
-            const isCorrect = isRevealed && currentQuestion.correctAnswer === letter;
+            const isCorrect = showOptionFeedback && currentQuestion.correctAnswer === letter;
             const isWrongSelected =
-              isRevealed && isSelected && currentQuestion.correctAnswer !== letter;
+              showOptionFeedback && isSelected && currentQuestion.correctAnswer !== letter;
 
             return (
               <button
@@ -509,12 +512,9 @@ export function ExamRunner({
                 role="radio"
                 aria-checked={isSelected}
                 key={letter}
-                className={`exam-option-card${isSelected && !isRevealed ? " selected" : ""}${isCorrect ? " correct" : ""}${isWrongSelected ? " wrong" : ""}`}
+                className={`exam-option-card${isSelected && !showOptionFeedback ? " selected" : ""}${isCorrect ? " correct" : ""}${isWrongSelected ? " wrong" : ""}`}
                 onClick={() => {
                   setSelectedAnswers((prev) => ({ ...prev, [currentQuestion.id]: letter }));
-                  if (isAnswerMode) {
-                    setRevealedIds((prev) => ({ ...prev, [currentQuestion.id]: true }));
-                  }
                 }}
               >
                 <span className="exam-option-radio" aria-hidden="true" />
@@ -561,30 +561,23 @@ export function ExamRunner({
             Ask GPT for details
           </button>
 
-          {isAnswerMode ? (
+          {isAnswerMode && currentChoice ? (
             <button
               type="button"
-              className={`exam-show-answer-btn${isRevealed ? " is-open" : ""}`}
+              className={`exam-show-answer-btn${isExplanationOpen ? " is-open" : ""}`}
               disabled={loadingAnswers}
-              onClick={() => {
-                if (isRevealed) {
-                  setRevealedIds((prev) => ({ ...prev, [currentQuestion.id]: false }));
-                  if (currentChoice) clearCurrentChoice();
-                } else {
-                  void handleToggleShowAnswer(currentQuestion.id);
-                }
-              }}
+              onClick={() => void handleToggleShowAnswer(currentQuestion.id)}
             >
               {loadingAnswers
                 ? "Loading…"
-                : isRevealed
+                : isExplanationOpen
                   ? "Hide answer"
                   : "Show answer"}
             </button>
           ) : null}
         </div>
 
-        {isRevealed && currentQuestion.correctAnswer ? (
+        {isExplanationOpen && currentQuestion.correctAnswer ? (
           <div
             className={`exam-answer-box${
               currentChoice
