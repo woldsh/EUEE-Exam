@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AdminBroadcastPanel } from "@/components/admin/admin-broadcast-panel";
 import { AdminGrantAccessControl, AdminPaymentsPanel } from "@/components/admin/admin-payments-panel";
 import { MathContent } from "@/components/practice/math-content";
 import { ErrorState, LoadingState } from "@/components/ui/states";
@@ -15,7 +16,7 @@ import { getCourseCover } from "@/lib/course-images";
 import { getStreamLabel, inferStreamFromSlug, slugifyCourseName, STREAM_OPTIONS } from "@/lib/streams";
 import type { AcademicStream } from "@/lib/supabase/database.types";
 
-type AdminTab = "payments" | "students" | "courses" | "upload";
+type AdminTab = "payments" | "students" | "courses" | "upload" | "broadcast";
 
 type AdminUser = {
   id: string;
@@ -650,7 +651,19 @@ export function AdminDashboard() {
         >
           <span>📤 Upload JSON</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "broadcast"}
+          className={`admin-tab-btn${activeTab === "broadcast" ? " active" : ""}`}
+          onClick={() => setActiveTab("broadcast")}
+        >
+          <span>📢 Broadcast</span>
+        </button>
       </nav>
+
+      {/* TAB 5: Broadcast Messaging */}
+      {activeTab === "broadcast" ? <AdminBroadcastPanel /> : null}
 
       {/* TAB 1: Payments */}
       {activeTab === "payments" ? (
