@@ -6,6 +6,7 @@ import { getStreamLabel } from "@/lib/streams";
 import type { AcademicStream } from "@/lib/supabase/database.types";
 import { hasStreamAccess } from "@/lib/subscriptions";
 import type { UserAccessStatus } from "@/lib/subscriptions-server";
+import { useLanguage } from "@/components/providers/language-provider";
 
 export function SubscribeBanner({
   courseSlug,
@@ -19,6 +20,7 @@ export function SubscribeBanner({
   streamParam?: string | null;
 }) {
   const [access, setAccess] = useState<UserAccessStatus | null>(null);
+  const { t } = useLanguage();
 
   useEffect(() => {
     let active = true;
@@ -66,14 +68,14 @@ export function SubscribeBanner({
         <span className="sub-active-icon" aria-hidden="true">✓</span>
         <div>
           <strong>
-            {targetStream ? `${getStreamLabel(targetStream)} Unlocked` : "Access Unlocked"}
+            {targetStream ? `${t(getStreamLabel(targetStream))} ${t("Unlocked")}` : t("Access Unlocked")}
           </strong>
           <small>
             {access.isAdmin
-              ? "Admin access active for all streams & exams."
+              ? t("Admin access active for all streams & exams.")
               : matchingPlan
-                ? `${matchingPlan.planName} (${getStreamLabel(matchingPlan.stream)}) until ${new Date(matchingPlan.expiresAt).toLocaleDateString()}.`
-                : `All ${courseName} exams & questions unlocked.`}
+                ? `${matchingPlan.planName} (${t(getStreamLabel(matchingPlan.stream))}) ${t("until")} ${new Date(matchingPlan.expiresAt).toLocaleDateString()}.`
+                : `${t("All")} ${courseName} ${t("exams & questions unlocked.")}`}
           </small>
         </div>
       </div>
@@ -90,14 +92,14 @@ export function SubscribeBanner({
       <div className="sub-pending-card" role="status">
         <span className="sub-banner-icon is-pending" aria-hidden="true">⏳</span>
         <div className="sub-banner-copy">
-          <strong>Payment Verification Pending</strong>
+          <strong>{t("Payment Verification Pending")}</strong>
           <small>
-            {getStreamLabel(access.pendingRequest.stream)} · {access.pendingRequest.planName} (ETB{" "}
+            {t(getStreamLabel(access.pendingRequest.stream))} · {access.pendingRequest.planName} (ETB{" "}
             {access.pendingRequest.amountEtb})
           </small>
         </div>
         <Link href={subscribeHref} className="sub-banner-btn is-muted">
-          View →
+          {t("View")} →
         </Link>
       </div>
     );
@@ -114,12 +116,12 @@ export function SubscribeBanner({
         </span>
         <div className="sub-banner-copy">
           <strong>
-            {targetStream ? `Unlock ${getStreamLabel(targetStream)}!` : "Unlock Full Access!"}
+            {targetStream ? `${t("Unlock")} ${t(getStreamLabel(targetStream))}!` : t("Unlock Full Access!")}
           </strong>
-          <small>All exams &amp; answers in one plan.</small>
+          <small>{t("All exams & answers in one plan.")}</small>
         </div>
         <Link href={subscribeHref} className="sub-banner-btn">
-          Subscribe →
+          {t("Subscribe")} →
         </Link>
       </div>
     </div>

@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Script from "next/script";
 import { Geist } from "next/font/google";
 import { TelegramAuthProvider } from "@/components/auth/telegram-auth-provider";
 import { AppShell } from "@/components/layout/app-shell";
-import { ThemeProvider } from "@/components/providers/theme-provider";
 import { OfflineProvider } from "@/components/offline/offline-provider";
 import "katex/dist/katex.min.css";
 import "./globals.css";
@@ -20,13 +20,13 @@ export default function RootLayout({ children }: Readonly<{ children: import("re
     <html lang="en" suppressHydrationWarning className={geist.variable}>
       <body>
         <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+        <Suspense fallback={<div className="min-h-screen" role="status" aria-label="Loading app" />}>
           <TelegramAuthProvider>
             <OfflineProvider>
               <AppShell>{children}</AppShell>
             </OfflineProvider>
           </TelegramAuthProvider>
-        </ThemeProvider>
+        </Suspense>
       </body>
     </html>
   );

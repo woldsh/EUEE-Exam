@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { courseBelongsToStream, STREAMS } from "@/lib/streams";
 import type { AcademicStream } from "@/lib/supabase/database.types";
+import { useLanguage } from "@/components/providers/language-provider";
 
 export type StreamCourseItem = {
   id: string;
@@ -25,6 +26,7 @@ function GradCapIcon() {
 
 export function StreamCatalog({ courses }: { courses: StreamCourseItem[] }) {
   const [query, setQuery] = useState("");
+  const { t } = useLanguage();
   const normalized = query.trim().toLocaleLowerCase();
 
   const streamSummaries = useMemo(
@@ -67,9 +69,9 @@ export function StreamCatalog({ courses }: { courses: StreamCourseItem[] }) {
         <div className="ref-header-icon" aria-hidden="true">
           <GradCapIcon />
         </div>
-        <h1 className="ref-header-title">Streams</h1>
+        <h1 className="ref-header-title">{t("Streams")}</h1>
         <span className="ref-header-pill">
-          {STREAMS.length} Streams
+          {STREAMS.length} {t("Streams")}
         </span>
       </header>
 
@@ -78,18 +80,18 @@ export function StreamCatalog({ courses }: { courses: StreamCourseItem[] }) {
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />
         </svg>
-        <span className="sr-only">Search streams or courses</span>
+        <span className="sr-only">{t("Search streams or courses")}</span>
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search streams or courses..."
+          placeholder={t("Search streams or courses...")}
         />
         {query ? (
           <button
             type="button"
             className="ref-search-clear"
             onClick={() => setQuery("")}
-            aria-label="Clear search"
+            aria-label={t("Clear search")}
           >
             ×
           </button>
@@ -118,24 +120,24 @@ export function StreamCatalog({ courses }: { courses: StreamCourseItem[] }) {
           ))}
         </div>
       ) : (
-        <p className="subject-search-empty">No streams or courses match “{query}”.</p>
+        <p className="subject-search-empty">{t("No streams or courses match")} “{query}”.</p>
       )}
 
       {matchingCourses.length > 0 ? (
-        <section className="ref-quick-courses" aria-label="Matching courses">
-          <p className="ref-section-label">Matching courses</p>
+        <section className="ref-quick-courses" aria-label={t("Matching courses")}>
+          <p className="ref-section-label">{t("Matching courses")}</p>
           <div className="ref-course-list">
             {matchingCourses.map((course) => (
               <Link className="ref-course-row" href={`/subjects/${course.slug}`} key={course.id}>
                 <span className="ref-course-row-copy">
                   <strong>{course.name}</strong>
                   <small>
-                    {course.questionCount} {course.questionCount === 1 ? "question" : "questions"}
+                    {course.questionCount} {t(course.questionCount === 1 ? "question" : "questions")}
                     {course.stream === "both"
-                      ? " · Both streams"
+                      ? ` · ${t("Both streams")}`
                       : course.stream === "natural-science"
-                        ? " · Natural Science"
-                        : " · Social Science"}
+                        ? ` · ${t("Natural Science")}`
+                        : ` · ${t("Social Science")}`}
                   </small>
                 </span>
                 <span className="ref-course-row-arrow" aria-hidden="true">→</span>

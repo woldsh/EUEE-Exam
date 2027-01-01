@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useLanguage } from "@/components/providers/language-provider";
 
 type Notification = {
   id: string;
@@ -14,6 +15,7 @@ type Notification = {
 };
 
 export function NotificationCenter() {
+  const { t } = useLanguage();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -33,7 +35,7 @@ export function NotificationCenter() {
   }, []);
 
   useEffect(() => {
-    void loadNotifications();
+    void Promise.resolve().then(loadNotifications);
   }, [loadNotifications]);
 
   async function markRead(id?: string) {
@@ -60,18 +62,18 @@ export function NotificationCenter() {
   return (
     <section className="prof-card notification-card" aria-labelledby="notifications-title">
       <div className="prof-card-head">
-        <h3 id="notifications-title">Notifications{unreadCount ? ` (${unreadCount} new)` : ""}</h3>
+        <h3 id="notifications-title">{t("Notifications")}{unreadCount ? ` (${unreadCount} ${t("new")})` : ""}</h3>
         {unreadCount > 0 ? (
           <button type="button" className="prof-small-link notification-read-all" onClick={() => void markRead()}>
-            Mark all read
+            {t("Mark all read")}
           </button>
         ) : null}
       </div>
       {error ? <p className="notification-error" role="alert">{error}</p> : null}
       {loading ? (
-        <p className="prof-muted">Loading notifications…</p>
+        <p className="prof-muted">{t("Loading notifications…")}</p>
       ) : notifications.length === 0 ? (
-        <p className="prof-muted">Payment updates, expiry reminders, and course announcements will appear here.</p>
+        <p className="prof-muted">{t("Payment updates, expiry reminders, and course announcements will appear here.")}</p>
       ) : (
         <div className="notification-list">
           {notifications.map((item) => (
@@ -83,9 +85,9 @@ export function NotificationCenter() {
                 <small>{new Date(item.created_at).toLocaleString()}</small>
               </div>
               <div className="notification-item-actions">
-                <Link href={item.href} onClick={() => { if (!item.read_at) void markRead(item.id); }}>Open</Link>
+                <Link href={item.href} onClick={() => { if (!item.read_at) void markRead(item.id); }}>{t("Open")}</Link>
                 {!item.read_at ? (
-                  <button type="button" onClick={() => void markRead(item.id)} aria-label={`Mark ${item.title} as read`}>Mark read</button>
+                  <button type="button" onClick={() => void markRead(item.id)} aria-label={`${t("Mark")} ${item.title} ${t("as read")}`}>{t("Mark read")}</button>
                 ) : null}
               </div>
             </article>

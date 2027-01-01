@@ -5,6 +5,8 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 import { SubscribeBanner } from "@/components/subscriptions/subscribe-banner";
 import { getStreamDefinition, inferStreamFromSlug, isAcademicStream, isMissingStreamColumnError, isStreamSlug } from "@/lib/streams";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getServerLocale } from "@/lib/language-server";
+import { translate } from "@/lib/language";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -20,6 +22,8 @@ export default function CourseHubPage({ params, searchParams }: Props) {
 }
 
 async function CourseHubContent({ params, searchParams }: Props) {
+  const locale = await getServerLocale();
+  const t = (source: string) => translate(locale, source);
   const { slug } = await params;
   const { stream: streamParam } = await searchParams;
 
@@ -94,7 +98,7 @@ async function CourseHubContent({ params, searchParams }: Props) {
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M19 12H5M12 19l-7-7 7-7" />
             </svg>
-            Back
+            {t("Back")}
           </Link>
           <h1 className="exam-topbar-title">{course.name}</h1>
         </header>
@@ -108,7 +112,7 @@ async function CourseHubContent({ params, searchParams }: Props) {
 
         <section className="exam-type-section" aria-labelledby="choose-exam-type">
           <h2 id="choose-exam-type" className="exam-section-heading">
-            Choose exam type
+            {t("Choose exam type")}
           </h2>
 
           <div className="exam-type-list">
@@ -120,10 +124,10 @@ async function CourseHubContent({ params, searchParams }: Props) {
                 </svg>
               </span>
               <span className="exam-type-copy">
-                <strong>EUEE Exam</strong>
+                <strong>{t("EUEE Exam")}</strong>
                 <small>
-                  Past papers organized by year
-                  {questionCount > 0 ? ` · ${questionCount} questions` : ""}
+                  {t("Past papers organized by year")}
+                  {questionCount > 0 ? ` · ${questionCount} ${t("questions")}` : ""}
                 </small>
               </span>
               <svg className="exam-type-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -141,8 +145,8 @@ async function CourseHubContent({ params, searchParams }: Props) {
                 </svg>
               </span>
               <span className="exam-type-copy">
-                <strong>Model Exam</strong>
-                <small>Randomized practice test with explanations</small>
+                <strong>{t("Model Exam")}</strong>
+                <small>{t("Randomized practice test with explanations")}</small>
               </span>
               <svg className="exam-type-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="m9 18 6-6-6-6" />

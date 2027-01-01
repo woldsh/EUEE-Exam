@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { getCourseCover } from "@/lib/course-images";
 import type { StreamSlug } from "@/lib/streams";
+import { useLanguage } from "@/components/providers/language-provider";
 
 type Course = {
   id: string;
@@ -24,6 +25,7 @@ export function SubjectCatalog({
   streamSlug?: StreamSlug;
 }) {
   const [query, setQuery] = useState("");
+  const { t } = useLanguage();
   const filtered = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase();
     if (!normalized) return subjects;
@@ -35,14 +37,14 @@ export function SubjectCatalog({
   return (
     <div className="ref-shell">
       <header className="ref-header-card">
-        <Link href="/subjects" className="ref-back-button" aria-label="Back to streams">
+        <Link href="/subjects" className="ref-back-button" aria-label={t("Back to streams")}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m15 18-6-6 6-6" />
           </svg>
         </Link>
-        <h1 className="ref-header-title">{streamTitle ?? "Courses"}</h1>
+        <h1 className="ref-header-title">{t(streamTitle ?? "Courses")}</h1>
         <span className="ref-header-pill">
-          {subjects.length} {subjects.length === 1 ? "Course" : "Courses"}
+          {subjects.length} {t(subjects.length === 1 ? "Course" : "Courses")}
         </span>
       </header>
 
@@ -51,18 +53,18 @@ export function SubjectCatalog({
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />
         </svg>
-        <span className="sr-only">Search courses</span>
+        <span className="sr-only">{t("Search courses")}</span>
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={`Search ${streamTitle ? streamTitle.toLowerCase() : "courses"}...`}
+          placeholder={`${t("Search")} ${streamTitle ? t(streamTitle).toLocaleLowerCase() : t("courses")}...`}
         />
         {query ? (
           <button
             type="button"
             className="ref-search-clear"
             onClick={() => setQuery("")}
-            aria-label="Clear search"
+            aria-label={t("Clear search")}
           >
             ×
           </button>
@@ -89,7 +91,7 @@ export function SubjectCatalog({
                   <strong className="ref-course-title">{subject.name}</strong>
                   <span>
                     {qCount > 0
-                      ? `${qCount} ${qCount === 1 ? "question" : "questions"}`
+                      ? `${qCount} ${t(qCount === 1 ? "question" : "questions")}`
                       : subject.description ?? cover.subtitle}
                   </span>
                 </div>
@@ -100,8 +102,8 @@ export function SubjectCatalog({
       ) : (
         <p className="subject-search-empty">
           {subjects.length === 0
-            ? "No courses have been added to this stream yet. Ask an admin to add courses."
-            : `No courses match “${query}”. Try another search.`}
+            ? t("No courses have been added to this stream yet. Ask an admin to add courses.")
+            : `${t("No courses match")} “${query}”. ${t("Try another search.")}`}
         </p>
       )}
     </div>

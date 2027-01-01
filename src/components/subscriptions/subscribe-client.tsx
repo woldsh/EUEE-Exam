@@ -11,6 +11,7 @@ import {
   type SubscriptionPlan,
 } from "@/lib/subscriptions";
 import type { UserAccessStatus } from "@/lib/subscriptions-server";
+import { useLanguage } from "@/components/providers/language-provider";
 
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 
@@ -23,6 +24,7 @@ export function SubscribeClient({
   courseName: string | null;
   streamParam: string | null;
 }) {
+  const { t } = useLanguage();
   const [plans, setPlans] = useState<readonly SubscriptionPlan[]>(SUBSCRIPTION_PLANS);
   const [access, setAccess] = useState<UserAccessStatus | null>(null);
   const [selectedStream, setSelectedStream] = useState<StreamSlug>(
@@ -191,18 +193,18 @@ export function SubscribeClient({
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M19 12H5M12 19l-7-7 7-7" />
             </svg>
-            Plans
+            {t("Plans")}
           </button>
         ) : (
           <Link href={backHref} className="exam-back-btn">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M19 12H5M12 19l-7-7 7-7" />
             </svg>
-            Back
+            {t("Back")}
           </Link>
         )}
         <h1 className="exam-topbar-title">
-          {selectedPlan ? "Payment instructions" : "Subscription plans"}
+          {selectedPlan ? t("Payment instructions") : t("Subscription plans")}
         </h1>
       </header>
 
@@ -210,13 +212,13 @@ export function SubscribeClient({
         <div className="sub-active-card" role="status">
           <span className="sub-active-icon" aria-hidden="true">✓</span>
           <div>
-            <strong>Full Access Active</strong>
+            <strong>{t("Full Access Active")}</strong>
             <small>
               {access.isAdmin
-                ? "You have admin full access to all courses, exams, and questions."
+                ? t("You have admin full access to all courses, exams, and questions.")
                 : access.activePlan
-                  ? `${access.activePlan.planName} plan active until ${new Date(access.activePlan.expiresAt).toLocaleDateString()}. Submitting a new plan will extend your access.`
-                  : "All exams and questions are unlocked."}
+                  ? `${access.activePlan.planName} ${t("plan active until")} ${new Date(access.activePlan.expiresAt).toLocaleDateString()}. ${t("Submitting a new plan will extend your access.")}`
+                  : t("All exams and questions are unlocked.")}
             </small>
           </div>
         </div>
@@ -225,7 +227,7 @@ export function SubscribeClient({
       {access?.receipts.length ? (
         <section className="sub-active-card" aria-label="Payment receipts">
           <div>
-            <strong>Payment receipts</strong>
+            <strong>{t("Payment receipts")}</strong>
             {access.receipts.map((receipt) => (
               <small key={receipt.id}>
                 {receipt.receiptNumber} · {receipt.planName} · ETB {receipt.amountEtb} ·{" "}
@@ -240,7 +242,7 @@ export function SubscribeClient({
         <div className="sub-pending-card" role="status">
           <span className="sub-banner-icon is-pending" aria-hidden="true">⏳</span>
           <div className="sub-banner-copy">
-            <strong>Payment verification pending</strong>
+            <strong>{t("Payment verification pending")}</strong>
             <small>
               {access.pendingRequest.planName} · ETB {access.pendingRequest.amountEtb} ·{" "}
               {access.pendingRequest.paymentMethod.toUpperCase()} · Ref:{" "}
@@ -254,7 +256,7 @@ export function SubscribeClient({
         <div className="sub-pending-card" role="status">
           <span className="sub-banner-icon is-pending" aria-hidden="true">!</span>
           <div className="sub-banner-copy">
-            <strong>Payment request rejected</strong>
+            <strong>{t("Payment request rejected")}</strong>
             <small>
               {access.rejectedRequest.planName} · {access.rejectedRequest.adminNote || "Please review your payment details and submit the receipt again."}
             </small>
@@ -278,7 +280,7 @@ export function SubscribeClient({
               setNotice(null);
             }}
           >
-            Resubmit →
+            {t("Resubmit")} →
           </button>
         </div>
       ) : null}
@@ -299,9 +301,9 @@ export function SubscribeClient({
               </svg>
             </span>
             <div>
-              <h2>Unlock {getStreamLabel(selectedStream)}</h2>
+              <h2>{t("Unlock")} {t(getStreamLabel(selectedStream))}</h2>
               <p>
-                {courseName ? `Subscribing unlocks ${courseName} and all exams in ${getStreamLabel(selectedStream)}.` : `Choose your stream and plan below. Subscribing unlocks all exams, questions & answers in ${getStreamLabel(selectedStream)}.`}
+                {courseName ? `${t("Subscribing unlocks")} ${courseName} ${t("and all exams in")} ${t(getStreamLabel(selectedStream))}.` : `${t("Choose your stream and plan below. Subscribing unlocks all exams, questions & answers in")} ${t(getStreamLabel(selectedStream))}.`}
               </p>
             </div>
           </section>
@@ -318,7 +320,7 @@ export function SubscribeClient({
                   className={`sub-stream-btn${active ? " active" : ""}`}
                   onClick={() => setSelectedStream(slug)}
                 >
-                  {slug === "natural-science" ? "🔬 Natural Science" : "🌍 Social Science"}
+                  {slug === "natural-science" ? `🔬 ${t("Natural Science")}` : `🌍 ${t("Social Science")}`}
                 </button>
               );
             })}
@@ -326,8 +328,8 @@ export function SubscribeClient({
 
           <div className="sub-section-head">
             <div>
-              <h3>Available plans</h3>
-              <p>Choose a duration, then follow the payment steps.</p>
+              <h3>{t("Available plans")}</h3>
+              <p>{t("Choose a duration, then follow the payment steps.")}</p>
             </div>
             <span className="ref-header-pill">{plans.length} plans</span>
           </div>
@@ -369,18 +371,18 @@ export function SubscribeClient({
           </div>
 
           <p className="sub-footnote">
-            Payments are verified before access is activated. Keep your transaction reference until your subscription is approved.
+            {t("Payments are verified before access is activated. Keep your transaction reference until your subscription is approved.")}
           </p>
         </>
       ) : (
         <form className="sub-payment-card" onSubmit={(event) => void handleSubmitPayment(event)}>
           <div className="sub-pay-intro">
-            <h2>{resubmissionId ? "Resubmit rejected payment" : "Payment instructions"}</h2>
-            <p>Send the exact amount below, then upload your receipt screenshot (sent directly to admin on Telegram — not stored in the database).</p>
+            <h2>{resubmissionId ? t("Resubmit rejected payment") : t("Payment instructions")}</h2>
+            <p>{t("Send the exact amount below, then upload your receipt screenshot (sent directly to admin on Telegram — not stored in the database).")}</p>
           </div>
 
           <div className="sub-pay-amount-box">
-            <span>Payment amount</span>
+            <span>{t("Payment amount")}</span>
             <strong>ETB {selectedPlan.amountEtb}</strong>
             <small>
               {getStreamLabel(selectedStream)} · {selectedPlan.name} · {selectedPlan.durationLabel}
@@ -388,7 +390,7 @@ export function SubscribeClient({
           </div>
 
           <div className="sub-method-section">
-            <span className="sub-field-label">Payment method</span>
+            <span className="sub-field-label">{t("Payment method")}</span>
             <div className="sub-method-grid" role="radiogroup" aria-label="Choose payment method">
               {(["telebirr", "cbe"] as const).map((methodKey) => {
                 const method = PAYMENT_METHODS[methodKey];
@@ -426,14 +428,14 @@ export function SubscribeClient({
             </div>
             <div className="sub-account-row">
               <div>
-                <span className="sub-account-label">Account name</span>
+                <span className="sub-account-label">{t("Account name")}</span>
                 <strong className="sub-account-value">{activeMethod.accountName}</strong>
               </div>
             </div>
           </div>
 
           <div className="sub-alt-bank-note">
-            <strong>Both payment accounts:</strong>
+            <strong>{t("Both payment accounts:")}</strong>
             <small>Telebirr: <code>251 921843172</code> · CBE: <code>1000279474493</code> · Name: <strong>esayas</strong></small>
           </div>
 
@@ -473,8 +475,8 @@ export function SubscribeClient({
                   </svg>
                 </span>
                 <span className="sub-receipt-picker-copy">
-                  <strong>Tap to attach receipt screenshot</strong>
-                  <small>JPG, PNG or WebP · Max 5 MB · Sent directly to admin bot</small>
+                  <strong>{t("Tap to attach receipt screenshot")}</strong>
+                  <small>JPG, PNG or WebP · Max 5 MB · {t("Sent directly to admin bot")}</small>
                 </span>
                 <input
                   type="file"
@@ -499,17 +501,17 @@ export function SubscribeClient({
               value={transactionRef}
               onChange={(event) => setTransactionRef(event.target.value)}
             />
-            <small>We use your receipt screenshot or reference to verify your payment.</small>
+            <small>{t("We use your receipt screenshot or reference to verify your payment.")}</small>
           </label>
 
           <button type="submit" className="exam-start-btn" disabled={submitting}>
             {submitting
               ? receiptFile
-                ? "Sending screenshot to admin…"
-                : "Submitting reference…"
+                ? t("Sending screenshot to admin…")
+                : t("Submitting reference…")
               : receiptFile
-                ? "Send Receipt to Admin →"
-                : "Submit Payment Reference →"}
+                ? t("Send Receipt to Admin →")
+                : t("Submit Payment Reference →")}
           </button>
 
           <p className="sub-footnote">

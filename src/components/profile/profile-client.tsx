@@ -8,6 +8,7 @@ import { NotificationCenter } from "@/components/profile/notification-center";
 import { getStreamLabel } from "@/lib/streams";
 import type { PaymentMethod } from "@/lib/subscriptions";
 import type { UserAccessStatus } from "@/lib/subscriptions-server";
+import { useLanguage } from "@/components/providers/language-provider";
 
 type ProfilePayload = {
   profile: {
@@ -71,6 +72,7 @@ function readTelegramPhotoUrl(): string | null {
 }
 
 export function ProfileClient() {
+  const { t } = useLanguage();
   const [data, setData] = useState<ProfilePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -240,7 +242,7 @@ export function ProfileClient() {
           </svg>
           Back
         </Link>
-        <h1 className="exam-topbar-title">Your profile</h1>
+        <h1 className="exam-topbar-title">{t("Your profile")}</h1>
       </header>
 
       <NotificationCenter />
@@ -316,7 +318,7 @@ export function ProfileClient() {
             <rect x="3" y="4" width="18" height="18" rx="2" />
             <path d="M16 2v4M8 2v4M3 10h18" />
           </svg>
-          <span>Member since {memberDate}</span>
+          <span>{t("Member since")} {memberDate}</span>
         </div>
       </section>
 
@@ -330,7 +332,7 @@ export function ProfileClient() {
             </svg>
           </span>
           <div className="prof-access-copy">
-            <small>Exam access</small>
+            <small>{t("Exam access")}</small>
             <strong>
               {access.isAdmin
                 ? "Admin Full Access"
@@ -352,7 +354,7 @@ export function ProfileClient() {
           </span>
         </div>
         <Link href="/subscribe" className="prof-access-link">
-          <span>{access.hasFullAccess ? "Manage or extend plan" : "Explore plans"}</span>
+          <span>{access.hasFullAccess ? t("Manage or extend plan") : t("Explore plans")}</span>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m9 18 6-6-6-6" />
           </svg>
@@ -362,24 +364,24 @@ export function ProfileClient() {
       {/* Card 3: Study Progress Stats (Advanced feature!) */}
       <section className="prof-card">
         <div className="prof-card-head">
-          <h3>Study progress</h3>
-          <Link href="/practice" className="prof-small-link">Practice →</Link>
+          <h3>{t("Study progress")}</h3>
+          <Link href="/practice" className="prof-small-link">{t("Practice")} →</Link>
         </div>
         <div className="prof-stats-grid">
           <div className="prof-stat-tile">
-            <span>Sessions</span>
+            <span>{t("Sessions")}</span>
             <strong>{stats.completedSessions}</strong>
           </div>
           <div className="prof-stat-tile">
-            <span>Answered</span>
+            <span>{t("Answered")}</span>
             <strong>{stats.answeredQuestions}</strong>
           </div>
           <div className="prof-stat-tile">
-            <span>Accuracy</span>
+            <span>{t("Accuracy")}</span>
             <strong>{stats.accuracy}%</strong>
           </div>
           <div className="prof-stat-tile">
-            <span>Best score</span>
+            <span>{t("Best score")}</span>
             <strong>{stats.bestScore !== null ? `${stats.bestScore}%` : "—"}</strong>
           </div>
         </div>
@@ -395,7 +397,7 @@ export function ProfileClient() {
             </svg>
           </span>
           <div>
-            <h3>Referral wallet</h3>
+            <h3>{t("Referral wallet")}</h3>
             <p>Earn {referral.commissionPercent}% when an invited user makes an approved payment.</p>
           </div>
         </div>
@@ -412,7 +414,7 @@ export function ProfileClient() {
         </div>
 
         <div className="prof-invite-block">
-          <label className="prof-field-label" htmlFor="invite-link-input">Your invite link</label>
+          <label className="prof-field-label" htmlFor="invite-link-input">{t("Your invite link")}</label>
           <div className="prof-invite-row">
             <input
               id="invite-link-input"
@@ -459,13 +461,13 @@ export function ProfileClient() {
 
           <div className="prof-withdraw-grid">
             <label className="prof-input-group">
-              <span>Wallet</span>
+              <span>{t("Wallet")}</span>
               <select defaultValue="referral" disabled>
                 <option value="referral">Referral wallet</option>
               </select>
             </label>
             <label className="prof-input-group">
-              <span>Amount</span>
+              <span>{t("Amount")}</span>
               <input
                 type="number"
                 min={referral.minWithdrawal}
@@ -476,7 +478,7 @@ export function ProfileClient() {
               />
             </label>
             <label className="prof-input-group">
-              <span>Payout method</span>
+              <span>{t("Payout method")}</span>
               <select
                 value={payoutMethod}
                 onChange={(e) => setPayoutMethod(e.target.value as PaymentMethod)}
@@ -486,7 +488,7 @@ export function ProfileClient() {
               </select>
             </label>
             <label className="prof-input-group">
-              <span>Phone/account details</span>
+              <span>{t("Phone/account details")}</span>
               <input
                 type="text"
                 placeholder="Phone or account number"
@@ -512,9 +514,9 @@ export function ProfileClient() {
         </form>
 
         <div className="prof-history-divider">
-          <h4>Withdrawal history</h4>
+          <h4>{t("Withdrawal history")}</h4>
           {withdrawals.length === 0 ? (
-            <p className="prof-muted">No withdrawal requests yet.</p>
+            <p className="prof-muted">{t("No withdrawal requests yet.")}</p>
           ) : (
             <div className="prof-list">
               {withdrawals.map((w) => (
@@ -535,7 +537,7 @@ export function ProfileClient() {
 
       {/* Card 5: Your Tools & Support (matching screenshot 3) */}
       <section className="prof-card prof-tools-card">
-        <p className="prof-tools-label">YOUR TOOLS &amp; SUPPORT</p>
+        <p className="prof-tools-label">{t("YOUR TOOLS & SUPPORT")}</p>
 
         <button type="button" className="prof-tool-row" onClick={() => setShowHistory((v) => !v)}>
           <span className="prof-icon-box is-blue" aria-hidden="true">
@@ -545,8 +547,8 @@ export function ProfileClient() {
             </svg>
           </span>
           <span className="prof-tool-copy">
-            <strong>Exam history</strong>
-            <small>Review your completed practice sessions</small>
+            <strong>{t("Exam history")}</strong>
+            <small>{t("Review your completed practice sessions")}</small>
           </span>
           <span className="prof-tool-chevron" aria-hidden="true">{showHistory ? "⌄" : "›"}</span>
         </button>
@@ -554,7 +556,7 @@ export function ProfileClient() {
         {showHistory ? (
           <div className="prof-drawer">
             {examHistory.length === 0 ? (
-              <p className="prof-muted">No completed practice sessions yet. Start an exam to track your score!</p>
+              <p className="prof-muted">{t("No completed practice sessions yet. Start an exam to track your score!")}</p>
             ) : (
               <div className="prof-list">
                 {examHistory.map((item) => (
@@ -586,7 +588,7 @@ export function ProfileClient() {
             </svg>
           </span>
           <span className="prof-tool-copy">
-            <strong>Support phone</strong>
+            <strong>{t("Support phone")}</strong>
             <small>{copiedKey === "phone" ? "Copied +251 921843172 ✓" : "+251 921843172 · Tap to copy"}</small>
           </span>
         </button>
@@ -604,7 +606,7 @@ export function ProfileClient() {
             </svg>
           </span>
           <span className="prof-tool-copy">
-            <strong>Join channel</strong>
+            <strong>{t("Join channel")}</strong>
             <small>@EUEEExam · Exam updates, tips &amp; announcements</small>
           </span>
           <span className="prof-tool-chevron" aria-hidden="true">›</span>
@@ -623,7 +625,7 @@ export function ProfileClient() {
             </svg>
           </span>
           <span className="prof-tool-copy">
-            <strong>Telegram support</strong>
+            <strong>{t("Telegram support")}</strong>
             <small>@EUEE_exam · Chat with us or send feedback</small>
           </span>
           <span className="prof-tool-chevron" aria-hidden="true">›</span>
@@ -637,8 +639,8 @@ export function ProfileClient() {
             </svg>
           </span>
           <span className="prof-tool-copy">
-            <strong>About EUEE Exam</strong>
-            <small>Learn about the learning platform</small>
+            <strong>{t("About EUEE Exam")}</strong>
+            <small>{t("Learn about the learning platform")}</small>
           </span>
           <span className="prof-tool-chevron" aria-hidden="true">{showAbout ? "⌄" : "›"}</span>
         </button>

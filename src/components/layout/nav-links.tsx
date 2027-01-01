@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTelegramAuth } from "@/components/auth/telegram-auth-provider";
+import { useLanguage } from "@/components/providers/language-provider";
 
 const desktopLinks = [
   { label: "Home", href: "/", match: (path: string) => path === "/" },
@@ -72,18 +73,19 @@ function NavIcon({ kind }: { kind: "book" | "doc" | "pen" | "user" | "admin" }) 
 export function DesktopNavLinks() {
   const pathname = usePathname() ?? "/";
   const { status, user } = useTelegramAuth();
+  const { t } = useLanguage();
   const isAdmin = status === "authenticated" && user.isAdmin;
 
   return (
     <nav className="desktop-nav" aria-label="Main navigation">
       {desktopLinks.map((item) => (
         <Link key={item.label} href={item.href} className={item.match(pathname) ? "nav-link active" : "nav-link"}>
-          {item.label}
+          {t(item.label)}
         </Link>
       ))}
       {isAdmin ? (
         <Link href="/admin" className={pathname.startsWith("/admin") ? "nav-link active" : "nav-link"}>
-          Admin
+          {t("Admin")}
         </Link>
       ) : null}
     </nav>
@@ -93,6 +95,7 @@ export function DesktopNavLinks() {
 export function MobileNavLinks() {
   const pathname = usePathname() ?? "/";
   const { status, user } = useTelegramAuth();
+  const { t } = useLanguage();
   const isAdmin = status === "authenticated" && user.isAdmin;
 
   // Hide bottom navigation during active exam/practice sessions so questions & options are fully visible.
@@ -108,7 +111,7 @@ export function MobileNavLinks() {
             <span className="mobile-icon-pill">
               <NavIcon kind={item.icon} />
             </span>
-            <span className="mobile-label">{item.label}</span>
+            <span className="mobile-label">{t(item.label)}</span>
           </Link>
         );
       })}
@@ -117,7 +120,7 @@ export function MobileNavLinks() {
           <span className="mobile-icon-pill">
             <NavIcon kind="admin" />
           </span>
-          <span className="mobile-label">Admin</span>
+          <span className="mobile-label">{t("Admin")}</span>
         </Link>
       ) : null}
     </nav>

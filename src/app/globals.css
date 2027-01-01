@@ -602,3 +602,10 @@ a { color: inherit; text-decoration: none; }
   .prof-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .prof-withdraw-grid { grid-template-columns: 1fr; }
 }
+
+.brand-mark { width: 38px; height: 38px; flex-basis: 38px; border-radius: 11px; background: transparent; object-fit: contain; }
+.language-picker { display: inline-flex; min-width: 0; align-items: center; }
+.language-picker select { max-width: 122px; height: 34px; padding: 0 25px 0 9px; cursor: pointer; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font: inherit; font-size: 11px; font-weight: 650; }
+.language-picker select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+html[lang="am"] body { font-family: "Noto Sans Ethiopic", "Abyssinica SIL", Arial, sans-serif; }
+html { color-scheme: light; }

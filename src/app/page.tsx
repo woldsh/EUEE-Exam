@@ -3,6 +3,8 @@ import Link from "next/link";
 import { HomeGreeting } from "@/components/auth/home-greeting";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { loadCatalogCourses } from "@/lib/catalog";
+import { getServerLocale } from "@/lib/language-server";
+import { translate } from "@/lib/language";
 import { courseBelongsToStream, STREAMS } from "@/lib/streams";
 
 const steps = [
@@ -17,6 +19,8 @@ export default function HomePage() {
 
 async function HomeContent() {
   const { courses, unavailable } = await loadCatalogCourses();
+  const locale = await getServerLocale();
+  const t = (source: string) => translate(locale, source);
 
   return (
     <div className="page-wrap">
@@ -28,10 +32,10 @@ async function HomeContent() {
       <section className="content-section" aria-labelledby="streams-title">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">CHOOSE YOUR STREAM</p>
-            <h2 id="streams-title">Natural &amp; Social Science</h2>
+            <p className="eyebrow">{t("CHOOSE YOUR STREAM")}</p>
+            <h2 id="streams-title">{t("Natural & Social Science")}</h2>
           </div>
-          <Link className="text-link" href="/subjects">Open streams <span aria-hidden="true">↗</span></Link>
+          <Link className="text-link" href="/subjects">{t("Open streams")} <span aria-hidden="true">↗</span></Link>
         </div>
         {unavailable ? (
           <ErrorState message="Streams are temporarily unavailable. Check the Supabase connection and try again." />
@@ -48,8 +52,8 @@ async function HomeContent() {
                 >
                   <div className="ref-photo-overlay" aria-hidden="true" />
                   <div className="ref-photo-content">
-                    <strong>{stream.name}</strong>
-                    <span>{count} {count === 1 ? "course" : "courses"}</span>
+                    <strong>{t(stream.name)}</strong>
+                    <span>{count} {t(count === 1 ? "course" : "courses")}</span>
                   </div>
                 </Link>
               );
@@ -59,11 +63,11 @@ async function HomeContent() {
       </section>
 
       <section className="quick-start" aria-labelledby="quick-start-title">
-        <div className="section-heading"><div><p className="eyebrow">GETTING STARTED</p><h2 id="quick-start-title">A little progress goes a long way</h2></div><span className="section-caption">Your journey, one step at a time</span></div>
-        <div className="starter-grid">{steps.map((step) => <article className="starter-card" key={step.number}><div className="card-top"><span className="card-icon">{step.icon}</span><span className="card-number">{step.number}</span></div><h3>{step.title}</h3><p>{step.description}</p></article>)}</div>
+        <div className="section-heading"><div><p className="eyebrow">{t("GETTING STARTED")}</p><h2 id="quick-start-title">{t("A little progress goes a long way")}</h2></div><span className="section-caption">{t("Your journey, one step at a time")}</span></div>
+        <div className="starter-grid">{steps.map((step) => <article className="starter-card" key={step.number}><div className="card-top"><span className="card-icon">{step.icon}</span><span className="card-number">{step.number}</span></div><h3>{t(step.title)}</h3><p>{t(step.description)}</p></article>)}</div>
       </section>
 
-      <section className="bottom-note"><span className="note-star">✦</span><p><strong>Small steps add up.</strong> Come back for a focused session whenever you’re ready.</p></section>
+      <section className="bottom-note"><span className="note-star">✦</span><p><strong>{t("Small steps add up.")}</strong> {t("Come back for a focused session whenever you’re ready.")}</p></section>
     </div>
   );
 }

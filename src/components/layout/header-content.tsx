@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { UserMenu } from "@/components/auth/user-menu";
+import { BrandMark } from "@/components/layout/brand-mark";
 import { DesktopNavLinks } from "@/components/layout/nav-links";
-import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { LanguagePicker } from "@/components/layout/language-picker";
+import { useLanguage } from "@/components/providers/language-provider";
 
 export function HeaderContent() {
+  const { t } = useLanguage();
   const pathname = usePathname() ?? "/";
   const searchParams = useSearchParams();
 
@@ -30,10 +33,10 @@ export function HeaderContent() {
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
-          Back
+          {t("Back")}
         </Link>
         <span className="exam-topbar-title header-exam-title">{displayTitle}</span>
-        <ThemeToggle />
+        <LanguagePicker />
       </div>
     );
   }
@@ -41,13 +44,13 @@ export function HeaderContent() {
   return (
     <div className="header-inner">
       <Link className="brand" href="/subjects" aria-label="EUEE Exam home">
-        <span className="brand-mark">E</span>
+        <BrandMark />
         <span>EUEE<span className="brand-light"> Exam</span></span>
       </Link>
       <DesktopNavLinks />
       <div className="header-actions">
         <UserMenu />
-        <ThemeToggle />
+        <LanguagePicker />
       </div>
     </div>
   );

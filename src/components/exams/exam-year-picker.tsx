@@ -7,6 +7,7 @@ import type { CourseTopicGroup, ExamPaperGroup } from "@/lib/exams";
 import type { AcademicStream } from "@/lib/supabase/database.types";
 import { FREE_QUESTION_LIMIT, hasStreamAccess } from "@/lib/subscriptions";
 import type { UserAccessStatus } from "@/lib/subscriptions-server";
+import { useLanguage } from "@/components/providers/language-provider";
 
 type TabMode = "year" | "topic";
 
@@ -37,6 +38,7 @@ export function ExamYearPicker({
   totalQuestions: number;
 }) {
   const router = useRouter();
+  const { t } = useLanguage();
   const [tab, setTab] = useState<TabMode>("year");
   const [selectedPaperKey, setSelectedPaperKey] = useState<string>(papers[0]?.key ?? "");
   const [selectedTopicId, setSelectedTopicId] = useState<string>(topics[0]?.id ?? "");
@@ -110,13 +112,13 @@ export function ExamYearPicker({
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
-          Back
+          {t("Back")}
         </Link>
         <h1 className="exam-topbar-title">{courseName}</h1>
       </header>
 
       <div className="exam-picker-card">
-        <div className="exam-segmented" role="tablist" aria-label="Organize exams">
+        <div className="exam-segmented" role="tablist" aria-label={t("Organize exams")}>
           <button
             type="button"
             role="tab"
@@ -128,7 +130,7 @@ export function ExamYearPicker({
               <rect x="3" y="4" width="18" height="18" rx="2" />
               <path d="M16 2v4M8 2v4M3 10h18" />
             </svg>
-            By Exam Year
+            {t("By Exam Year")}
           </button>
           <button
             type="button"
@@ -141,13 +143,13 @@ export function ExamYearPicker({
               <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v17H4.5A2.5 2.5 0 0 0 2 22V5.5Z" />
               <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v17h7.5a2.5 2.5 0 0 1 2.5 2V5.5Z" />
             </svg>
-            By Topic
+            {t("By Topic")}
           </button>
         </div>
 
         {tab === "year" ? (
           papers.length > 0 ? (
-            <div className="exam-year-list" role="radiogroup" aria-label="Select exam year">
+            <div className="exam-year-list" role="radiogroup" aria-label={t("Select exam year")}>
               {papers.map((paper, index) => {
                 const selected = paper.key === selectedPaperKey;
                 const isFreeFirst = index === 0;
@@ -173,14 +175,14 @@ export function ExamYearPicker({
                       <strong>{paper.title}</strong>
                       <small>
                         {hasFullAccess ? (
-                          `${paper.questionCount} ${paper.questionCount === 1 ? "Question" : "Questions"} Available`
+                          `${paper.questionCount} ${t(paper.questionCount === 1 ? "Question" : "Questions")} ${t("Available")}`
                         ) : isFreeFirst ? (
                           paper.questionCount > FREE_QUESTION_LIMIT
-                            ? `${freeShown} free of ${paper.questionCount} questions`
-                            : `${paper.questionCount} free ${paper.questionCount === 1 ? "question" : "questions"}`
+                            ? `${freeShown} ${t("free of")} ${paper.questionCount} ${t("questions")}`
+                            : `${paper.questionCount} ${t("free")} ${t(paper.questionCount === 1 ? "question" : "questions")}`
                         ) : (
                           <span className="exam-locked-meta">
-                            {paper.questionCount} {paper.questionCount === 1 ? "Question" : "Questions"} Available <LockIcon />
+                            {paper.questionCount} {t(paper.questionCount === 1 ? "Question" : "Questions")} {t("Available")} <LockIcon />
                           </span>
                         )}
                       </small>
@@ -192,11 +194,11 @@ export function ExamYearPicker({
             </div>
           ) : (
             <p className="exam-empty-note">
-              No exam papers have been added for {courseName} yet. Upload a JSON file in Admin to add exams by year.
+              {t("No exam papers have been added yet")} {courseName}. {t("Upload a JSON file in Admin to add exams by year.")}
             </p>
           )
         ) : topics.length > 0 ? (
-          <div className="exam-year-list" role="radiogroup" aria-label="Select topic">
+          <div className="exam-year-list" role="radiogroup" aria-label={t("Select topic")}>
             {topics.map((topic) => {
               const selected = topic.id === selectedTopicId;
               const isLocked = !hasFullAccess;
@@ -220,10 +222,10 @@ export function ExamYearPicker({
                     <small>
                       {isLocked ? (
                         <span className="exam-locked-meta">
-                          {topic.questionCount} {topic.questionCount === 1 ? "Question" : "Questions"} Available <LockIcon />
+                          {topic.questionCount} {t(topic.questionCount === 1 ? "Question" : "Questions")} {t("Available")} <LockIcon />
                         </span>
                       ) : (
-                        `${topic.questionCount} ${topic.questionCount === 1 ? "Question" : "Questions"} Available`
+                        `${topic.questionCount} ${t(topic.questionCount === 1 ? "Question" : "Questions")} ${t("Available")}`
                       )}
                     </small>
                   </span>
@@ -234,7 +236,7 @@ export function ExamYearPicker({
           </div>
         ) : (
           <p className="exam-empty-note">
-            No topics found for {courseName} yet. Topics are created automatically when uploading JSON questions with a <code>topic</code> field.
+            {t("No topics found")} {courseName}. {t("Topics are created automatically when uploading JSON questions with a")} <code>topic</code> {t("field.")}
           </p>
         )}
       </div>
@@ -247,10 +249,10 @@ export function ExamYearPicker({
           onClick={handleStart}
         >
           {isSelectedPaperLocked || isSelectedTopicLocked
-            ? "🔒 Unlock Full Access — Subscribe →"
+            ? t("🔒 Unlock Full Access — Subscribe →")
             : tab === "year"
-              ? "Start Official EUEE Exam →"
-              : "Start Topic Exam →"}
+              ? t("Start Official EUEE Exam →")
+              : t("Start Topic Exam →")}
         </button>
       </div>
     </div>

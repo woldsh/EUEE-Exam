@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MathContent } from "@/components/practice/math-content";
+import { useLanguage } from "@/components/providers/language-provider";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { formatTimerSeconds } from "@/lib/exams";
 import { FREE_QUESTION_LIMIT } from "@/lib/subscriptions";
@@ -58,6 +59,7 @@ export function ExamRunner({
   topicId: string | null;
   streamParam: string | null;
 }) {
+  const { t } = useLanguage();
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [totalQuestions, setTotalQuestions] = useState(0);
   const [freeLimit, setFreeLimit] = useState(FREE_QUESTION_LIMIT);
@@ -265,7 +267,7 @@ export function ExamRunner({
   if (loading) {
     return (
       <div className="exam-screen-shell">
-        <LoadingState label="Loading exam questions…" />
+        <LoadingState label={t("Loading exam questions…")} />
       </div>
     );
   }
@@ -281,11 +283,11 @@ export function ExamRunner({
   if (isPaperLocked || showPaywall) {
     return (
       <div className="exam-screen-shell">
-        <section className="exam-paywall-card" role="dialog" aria-label="Unlock full access">
+        <section className="exam-paywall-card" role="dialog" aria-label={t("Unlock Full Access!")}>
           <span className="exam-paywall-icon" aria-hidden="true">🔒</span>
           <h2>
             {isPaperLocked
-              ? "This exam is locked"
+              ? t("This exam is locked")
               : `You completed the first ${freeLimit} free questions!`}
           </h2>
           <p>
@@ -294,7 +296,7 @@ export function ExamRunner({
               : `Questions ${freeLimit + 1} to ${totalQuestions} are locked. Choose a plan and pay with Telebirr or CBE to unlock all full questions immediately after admin verification.`}
           </p>
           <Link href={subscribeHref} className="exam-start-btn exam-paywall-cta">
-            View Subscription Plans →
+            {t("View Subscription Plans →")}
           </Link>
           {!isPaperLocked ? (
             <button
@@ -302,11 +304,11 @@ export function ExamRunner({
               className="exam-prev-btn"
               onClick={() => setShowPaywall(false)}
             >
-              Back to questions 1–{freeLimit}
+              {t("Back to questions")} 1–{freeLimit}
             </button>
           ) : (
             <Link href={backHref} className="exam-prev-btn">
-              Back to exam list
+              {t("Back to exam list")}
             </Link>
           )}
         </section>
@@ -318,7 +320,7 @@ export function ExamRunner({
     return (
       <div className="exam-screen-shell">
         <EmptyState
-          title="No questions in this exam yet"
+          title={t("No questions in this exam yet")}
           message={`Upload questions for ${courseName} in the Admin dashboard to populate this exam.`}
         />
       </div>
@@ -436,7 +438,7 @@ export function ExamRunner({
 
       {/* Mode toggle + Timer + Flag + Question grid */}
       <div className="exam-controls-bar">
-        <div className="exam-mode-toggle" role="tablist" aria-label="Exam mode">
+        <div className="exam-mode-toggle" role="tablist" aria-label={t("Exam mode")}>
           <button
             type="button"
             role="tab"
@@ -444,7 +446,7 @@ export function ExamRunner({
             className={`exam-mode-btn${!isAnswerMode ? " active" : ""}`}
             onClick={() => void switchMode("exam")}
           >
-            Exam
+            {t("Exam")}
           </button>
           <button
             type="button"
@@ -454,7 +456,7 @@ export function ExamRunner({
             disabled={loadingAnswers}
             onClick={() => void switchMode("answers")}
           >
-            {loadingAnswers ? "Loading…" : "With answers"}
+            {loadingAnswers ? t("Loading…") : t("With answers")}
           </button>
         </div>
 
@@ -462,7 +464,7 @@ export function ExamRunner({
           type="button"
           className={`exam-timer-pill${timerPaused ? " paused" : ""}`}
           onClick={() => setTimerPaused((paused) => !paused)}
-          title={timerPaused ? "Resume timer" : "Pause timer"}
+          title={timerPaused ? t("Resume timer") : t("Pause timer")}
         >
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9" />
@@ -477,8 +479,8 @@ export function ExamRunner({
           onClick={() =>
             setFlagged((prev) => ({ ...prev, [currentQuestion.id]: !prev[currentQuestion.id] }))
           }
-          aria-label={isFlagged ? "Unflag question" : "Flag question"}
-          title={isFlagged ? "Remove flag" : "Flag for review"}
+          aria-label={isFlagged ? t("Unflag question") : t("Flag question")}
+          title={isFlagged ? t("Remove flag") : t("Flag for review")}
         >
           <svg viewBox="0 0 24 24" width="18" height="18" fill={isFlagged ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
@@ -490,8 +492,8 @@ export function ExamRunner({
           type="button"
           className="exam-grid-btn"
           onClick={() => setShowGrid((open) => !open)}
-          aria-label="Open question navigator"
-          title="Question navigator"
+          aria-label={t("Open question navigator")}
+          title={t("Question navigator")}
         >
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -504,10 +506,10 @@ export function ExamRunner({
 
       {/* Question navigator grid popup */}
       {showGrid ? (
-        <div className="exam-nav-panel" role="dialog" aria-label="Jump to question">
+        <div className="exam-nav-panel" role="dialog" aria-label={t("Jump to question")}>
           <div className="exam-nav-panel-head">
-            <strong>Questions ({Object.keys(selectedAnswers).length}/{displayedTotal} answered)</strong>
-            <button type="button" className="ref-search-clear" onClick={() => setShowGrid(false)} aria-label="Close navigator">×</button>
+            <strong>{t("Questions")} ({Object.keys(selectedAnswers).length}/{displayedTotal} {t("answered")})</strong>
+            <button type="button" className="ref-search-clear" onClick={() => setShowGrid(false)} aria-label={t("Close navigator")}>×</button>
           </div>
           <div className="exam-nav-grid">
             {Array.from({ length: displayedTotal }).map((_, index) => {
@@ -543,7 +545,7 @@ export function ExamRunner({
       <article className="exam-question-card">
         <div className="exam-question-badges">
           <span className="exam-q-badge-primary">
-            Question {currentIndex + 1} of {displayedTotal}
+            {t("Question")} {currentIndex + 1} {t("of")} {displayedTotal}
           </span>
           <span className="exam-q-badge-year">{examTitle}</span>
           {currentQuestion.topicName ? (
@@ -566,7 +568,7 @@ export function ExamRunner({
           />
         ) : null}
 
-        <div className="exam-options-list" role="radiogroup" aria-label="Answer options">
+        <div className="exam-options-list" role="radiogroup" aria-label={t("Answer options")}>
           {(["A", "B", "C", "D"] as const).map((letter) => {
             const isSelected = currentChoice === letter;
             const isCorrect = showOptionFeedback && currentQuestion.correctAnswer === letter;
@@ -590,9 +592,9 @@ export function ExamRunner({
                   <MathContent content={currentQuestion.options[letter]} />
                 </span>
                 {isCorrect ? (
-                  <span className="exam-option-status is-correct" aria-label="Correct answer">✓</span>
+                  <span className="exam-option-status is-correct" aria-label={t("Correct answer")}>✓</span>
                 ) : isWrongSelected ? (
-                  <span className="exam-option-status is-wrong" aria-label="Incorrect selection">✗</span>
+                  <span className="exam-option-status is-wrong" aria-label={t("Incorrect selection")}>✗</span>
                 ) : null}
               </button>
             );
@@ -611,7 +613,7 @@ export function ExamRunner({
                 <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
                 <path d="M3 3v5h5" />
               </svg>
-              Clear my choice
+              {t("Clear my choice")}
             </button>
           ) : null}
 
@@ -625,7 +627,7 @@ export function ExamRunner({
               <polyline points="15 3 21 3 21 9" />
               <line x1="10" y1="14" x2="21" y2="3" />
             </svg>
-            Ask GPT for details
+            {t("Ask GPT for details")}
           </button>
 
           {isAnswerMode && currentChoice ? (
@@ -636,10 +638,10 @@ export function ExamRunner({
               onClick={() => void handleToggleShowAnswer(currentQuestion.id)}
             >
               {loadingAnswers
-                ? "Loading…"
+                ? t("Loading…")
                 : isExplanationOpen
-                  ? "Hide answer"
-                  : "Show answer"}
+                  ? t("Hide answer")
+                  : t("Show answer")}
             </button>
           ) : null}
         </div>
@@ -681,7 +683,7 @@ export function ExamRunner({
           disabled={currentIndex === 0}
           onClick={() => setCurrentIndex((idx) => idx - 1)}
         >
-          ← Previous
+          ← {t("Previous")}
         </button>
 
         {currentIndex < questions.length - 1 ? (
@@ -690,7 +692,7 @@ export function ExamRunner({
             className="exam-next-btn"
             onClick={() => setCurrentIndex((idx) => idx + 1)}
           >
-            Next question →
+            {t("Next question →")}
           </button>
         ) : isAtFreeLimit ? (
           <button
@@ -698,7 +700,7 @@ export function ExamRunner({
             className="exam-next-btn is-upgrade-link"
             onClick={() => setShowPaywall(true)}
           >
-            🔒 Unlock Q{freeLimit + 1}+ →
+            {t("Unlock")} Q{freeLimit + 1}+ →
           </button>
         ) : !isAnswerMode ? (
           <button
@@ -707,11 +709,11 @@ export function ExamRunner({
             disabled={loadingAnswers}
             onClick={() => void handleFinishExam()}
           >
-            {loadingAnswers ? "Scoring…" : "Finish exam ✓"}
+            {loadingAnswers ? t("Scoring…") : t("Finish exam ✓")}
           </button>
         ) : (
           <Link href={backHref} className="exam-next-btn">
-            Done ✓
+            {t("Done")} ✓
           </Link>
         )}
       </div>

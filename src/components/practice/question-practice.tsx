@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import type { Database } from "@/lib/supabase/database.types";
 import { MathContent } from "@/components/practice/math-content";
+import { useLanguage } from "@/components/providers/language-provider";
 import {
   cachePracticeSession,
   enqueueSync,
@@ -35,6 +36,7 @@ async function responseBody<T>(response: Response): Promise<T & { error?: string
 }
 
 export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { subjectSlug: string; subjectName: string; questionTotal: number }) {
+  const { t } = useLanguage();
   const [questionCount, setQuestionCount] = useState(10);
   const [session, setSession] = useState<PracticeSession | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -196,14 +198,14 @@ export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { 
       <section className="practice-start">
         {finished ? (
           <div className="practice-complete" role="status">
-            <span className="eyebrow">SESSION COMPLETE</span>
-            <h2>Nice work.</h2>
-            <p>Your answers have been saved. Start another randomized set whenever you’re ready.</p>
+            <span className="eyebrow">{t("SESSION COMPLETE")}</span>
+            <h2>{t("Nice work.")}</h2>
+            <p>{t("Your answers have been saved. Start another randomized set whenever you’re ready.")}</p>
           </div>
         ) : (
           <>
             <p className="practice-intro-copy">Practice questions from {subjectName} in a randomized order. Your answers are saved as you go, and explanations appear after each answer.</p>
-            <label className="practice-count">Questions per session
+            <label className="practice-count">{t("Questions per session")}
               <select value={questionCount} onChange={(event) => setQuestionCount(Number(event.target.value))}>
                 {questionCountChoices.map((count) => <option key={count} value={count}>{Math.min(count, questionTotal)} questions</option>)}
               </select>
@@ -212,7 +214,7 @@ export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { 
         )}
         {error ? <ErrorState message={error} /> : null}
         <button className="practice-primary-button" type="button" onClick={() => void startPractice()}>
-          {finished ? "Start another practice" : "Start practice"}
+          {finished ? t("Start another practice") : t("Start practice")}
         </button>
       </section>
     );
@@ -223,18 +225,18 @@ export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { 
   const answeredCount = session.questions.filter((item) => item.selectedAnswer !== null).length;
 
   return (
-    <section className="practice-session" aria-label="Question practice">
+    <section className="practice-session" aria-label={t("Question practice")}>
       <div className="practice-session-heading">
-        <div><p className="eyebrow">{subjectName.toUpperCase()} · PRACTICE</p><h2>Question {currentIndex + 1} <span>of {session.questions.length}</span></h2></div>
-        <span className="practice-progress">{answeredCount} answered</span>
+        <div><p className="eyebrow">{subjectName.toUpperCase()} · {t("Practice")}</p><h2>{t("Question")} {currentIndex + 1} <span>{t("of")} {session.questions.length}</span></h2></div>
+        <span className="practice-progress">{answeredCount} {t("answered")}</span>
       </div>
       <div className="practice-progress-track" role="progressbar" aria-valuenow={answeredCount} aria-valuemin={0} aria-valuemax={session.questions.length}><span style={{ width: `${(answeredCount / session.questions.length) * 100}%` }} /></div>
-      <nav className="practice-question-nav" aria-label="Choose a question">
+      <nav className="practice-question-nav" aria-label={t("Choose a question")}>
         {session.questions.map((item, index) => (
           <button
             type="button"
             className={`${index === currentIndex ? "current " : ""}${item.selectedAnswer ? "answered" : ""}`}
-            aria-label={`Question ${index + 1}${item.selectedAnswer ? ", answered" : ", unanswered"}`}
+            aria-label={`${t("Question")} ${index + 1}${item.selectedAnswer ? `, ${t("answered")}` : `, ${t("unanswered")}`}`}
             aria-current={index === currentIndex ? "step" : undefined}
             key={item.id}
             onClick={() => setCurrentIndex(index)}
@@ -246,7 +248,7 @@ export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { 
         <div className="practice-question-meta"><span>{question.difficulty}</span>{question.questionNumber ? <span>Paper question {question.questionNumber}</span> : null}</div>
         <div className="practice-question-text"><MathContent content={question.questionText} /></div>
         {question.imageUrl ? <Image className="practice-question-image" src={question.imageUrl} alt="Question illustration" width={1200} height={800} unoptimized /> : null}
-        <div className="practice-options" role="group" aria-label="Answer choices">
+        <div className="practice-options" role="group" aria-label={t("Answer choices")}>
           {(["A", "B", "C", "D"] as const).map((answer) => {
             const isCorrect = question.feedback?.correctAnswer === answer;
             const isSelectedWrong = question.selectedAnswer === answer && question.feedback && !question.feedback.isCorrect;
@@ -259,25 +261,25 @@ export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { 
                 onClick={() => void chooseAnswer(answer)}
               >
                 <span className="practice-option-letter">{answer}</span><span className="practice-option-copy"><MathContent content={question.options[answer]} /></span>
-                {isCorrect && question.feedback ? <span className="practice-option-mark" aria-label="Correct answer">✓</span> : null}
+                {isCorrect && question.feedback ? <span className="practice-option-mark" aria-label={t("Correct answer")}>✓</span> : null}
               </button>
             );
           })}
         </div>
         {question.feedback ? (
           <div className={`practice-feedback ${question.feedback.isCorrect ? "is-correct" : "is-incorrect"}`} role="status">
-            <strong>{question.feedback.isCorrect ? "Correct!" : `Not quite. The correct answer is ${question.feedback.correctAnswer}.`}</strong>
+            <strong>{question.feedback.isCorrect ? t("Correct!") : `${t("Not quite. The correct answer is")} ${question.feedback.correctAnswer}.`}</strong>
             {question.feedback.explanation ? <div className="practice-explanation"><MathContent content={question.feedback.explanation} /></div> : null}
           </div>
         ) : null}
       </article>
       {error ? <ErrorState message={error} /> : null}
       <div className="practice-controls">
-        <button type="button" className="practice-secondary-button" disabled={currentIndex === 0 || saving} onClick={() => setCurrentIndex((index) => index - 1)}>← Previous</button>
+        <button type="button" className="practice-secondary-button" disabled={currentIndex === 0 || saving} onClick={() => setCurrentIndex((index) => index - 1)}>← {t("Previous")}</button>
         {currentIndex < session.questions.length - 1 ? (
-          <button type="button" className="practice-primary-button" disabled={saving} onClick={() => setCurrentIndex((index) => index + 1)}>Next question →</button>
+          <button type="button" className="practice-primary-button" disabled={saving} onClick={() => setCurrentIndex((index) => index + 1)}>{t("Next question →")}</button>
         ) : (
-          <button type="button" className="practice-primary-button" disabled={saving || finishing} onClick={() => void finishPractice()}>{finishing ? "Finishing…" : "Finish practice"}</button>
+          <button type="button" className="practice-primary-button" disabled={saving || finishing} onClick={() => void finishPractice()}>{finishing ? t("Finishing…") : t("Finish practice")}</button>
         )}
       </div>
     </section>
