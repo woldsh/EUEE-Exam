@@ -153,7 +153,6 @@ const additionalTranslations: Record<string, Partial<Record<Exclude<AppLocale, "
   "Choose a question": { am: "ጥያቄ ይምረጡ", om: "Gaaffii filadhu" },
   "Answer choices": { am: "የመልስ ምርጫዎች", om: "Filannoo deebii" },
   "Correct answer": { am: "ትክክለኛ መልስ", om: "Deebii sirrii" },
-  "Previous": { am: "ቀዳሚ", om: "Kan duraa" },
   "Finishing…": { am: "በማጠናቀቅ ላይ…", om: "Xumuraa jira…" },
   "No questions available yet": { am: "እስካሁን ጥያቄዎች የሉም", om: "Gaaffileen amma iyyuu hin jiran" },
   "Practice questions will appear here after an admin uploads JSON questions for this course.": { am: "አስተዳዳሪው የJSON ጥያቄዎችን ከጫነ በኋላ የልምምድ ጥያቄዎች እዚህ ይታያሉ።", om: "Bulchaan gaaffilee JSON erga fe'ee booda gaaffileen shaakalaa asitti mul'atu." },
