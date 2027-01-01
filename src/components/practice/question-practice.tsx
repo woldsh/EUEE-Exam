@@ -5,6 +5,12 @@ import { useEffect, useState } from "react";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import type { Database } from "@/lib/supabase/database.types";
 import { MathContent } from "@/components/practice/math-content";
+import {
+  cachePracticeSession,
+  enqueueSync,
+  readPracticeSession,
+  type SyncOperation,
+} from "@/lib/offline/db";
 
 type Answer = "A" | "B" | "C" | "D";
 type Question = {
@@ -48,9 +54,22 @@ export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { 
         const response = await fetch(`/api/practice/sessions?subject_slug=${encodeURIComponent(subjectSlug)}`, { cache: "no-store" });
         const body = await responseBody<{ session: PracticeSession | null }>(response);
         if (!response.ok) throw new Error(body.error ?? "Practice could not be loaded.");
+        if (body.session) {
+          await cachePracticeSession(subjectSlug, body.session);
+        }
         if (active && body.session) setSession(body.session);
       } catch (caught) {
-        if (active) setError(caught instanceof Error ? caught.message : "Practice could not be loaded.");
+        try {
+          const cached = await readPracticeSession(subjectSlug) as PracticeSession | null;
+          if (active && cached) {
+            setSession(cached);
+            setError(null);
+          } else if (active) {
+            setError(caught instanceof Error ? caught.message : "Practice could not be loaded.");
+          }
+        } catch {
+          if (active) setError(caught instanceof Error ? caught.message : "Practice could not be loaded.");
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -76,6 +95,7 @@ export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { 
       if (!response.ok || !body.session || body.session.attemptId !== startBody.attemptId) {
         throw new Error(body.error ?? "The new practice session could not be loaded.");
       }
+      await cachePracticeSession(subjectSlug, body.session);
       setCurrentIndex(0);
       setSession(body.session);
     } catch (caught) {
@@ -98,14 +118,43 @@ export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { 
       });
       const body = await responseBody<{ selectedAnswer: Answer; feedback: Question["feedback"] }>(response);
       if (!response.ok || !body.feedback) throw new Error(body.error ?? "Your answer could not be saved.");
-      setSession((current) => current ? {
+      setSession((current) => {
+        if (!current) return current;
+        const next = {
         ...current,
         questions: current.questions.map((item) => item.id === question.id
           ? { ...item, selectedAnswer: body.selectedAnswer, feedback: body.feedback }
           : item),
-      } : current);
+        };
+        void cachePracticeSession(subjectSlug, next);
+        return next;
+      });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Your answer could not be saved.");
+      if (!navigator.onLine) {
+        const operation: SyncOperation = {
+          id: crypto.randomUUID(),
+          type: "practice-answer",
+          createdAt: new Date().toISOString(),
+          attemptId: session.attemptId,
+          questionId: question.id,
+          selectedAnswer: answer,
+        };
+        await enqueueSync(operation);
+        setSession((current) => {
+          if (!current) return current;
+          const next = {
+            ...current,
+            questions: current.questions.map((item) => item.id === question.id
+              ? { ...item, selectedAnswer: answer, feedback: null }
+              : item),
+          };
+          void cachePracticeSession(subjectSlug, next);
+          return next;
+        });
+        setError("Answer saved offline. It will sync when you reconnect.");
+      } else {
+        setError(caught instanceof Error ? caught.message : "Your answer could not be saved.");
+      }
     } finally {
       setSaving(false);
     }
@@ -122,7 +171,20 @@ export function QuestionPractice({ subjectSlug, subjectName, questionTotal }: { 
       setFinished(true);
       setSession(null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Practice could not be finished.");
+      if (!navigator.onLine) {
+        const operation: SyncOperation = {
+          id: crypto.randomUUID(),
+          type: "practice-complete",
+          createdAt: new Date().toISOString(),
+          attemptId: session.attemptId,
+        };
+        await enqueueSync(operation);
+        setFinished(true);
+        setSession(null);
+        setError("Practice completion saved offline. It will sync when you reconnect.");
+      } else {
+        setError(caught instanceof Error ? caught.message : "Practice could not be finished.");
+      }
     } finally {
       setFinishing(false);
     }

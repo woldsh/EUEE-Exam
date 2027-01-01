@@ -39,3 +39,13 @@ Apply the practice schema migration with `npx supabase db push --remote` after l
 - `npm run lint`
 - `npm run typecheck`
 - `npm run build`
+
+## Offline support
+
+The app registers a service worker and web app manifest for installable PWA behavior.
+Previously viewed practice and exam question data is stored in IndexedDB.
+
+- Practice answers and session completion are queued locally, then synchronized with Supabase when connectivity returns.
+- Exam answers, flags, question position, and remaining timer are preserved locally in IndexedDB.
+- A connection status and install prompt appear as needed.
+- Login, Telegram authentication, subscription payments, withdrawals, and server-created final submissions remain network-required operations.

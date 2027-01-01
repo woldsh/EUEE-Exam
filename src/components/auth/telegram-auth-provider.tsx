@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { TelegramSessionUser } from "@/lib/supabase/database.types";
+import { cacheAuthUser, clearCachedAuthUser, readCachedAuthUser } from "@/lib/offline/db";
 
 type AuthState =
   | { status: "loading"; user: null; error: null }
@@ -36,6 +37,7 @@ export function TelegramAuthProvider({ children }: { children: ReactNode }) {
         const sessionResponse = await fetch("/api/auth/session", { cache: "no-store" });
         if (sessionResponse.ok) {
           const data = (await sessionResponse.json()) as { user: TelegramSessionUser };
+          await cacheAuthUser(data.user);
           update({ status: "authenticated", user: data.user, error: null });
           return;
         }
@@ -56,8 +58,16 @@ export function TelegramAuthProvider({ children }: { children: ReactNode }) {
         if (!signInResponse.ok) throw new Error("Telegram sign-in failed. Close and reopen the Mini App, then try again.");
 
         const data = (await signInResponse.json()) as { user: TelegramSessionUser };
+        await cacheAuthUser(data.user);
         update({ status: "authenticated", user: data.user, error: null });
       } catch (error) {
+        if (!navigator.onLine) {
+          const cachedUser = await readCachedAuthUser<TelegramSessionUser>();
+          if (cachedUser) {
+            update({ status: "authenticated", user: cachedUser, error: null });
+            return;
+          }
+        }
         update({
           status: "error",
           user: null,
@@ -74,6 +84,7 @@ export function TelegramAuthProvider({ children }: { children: ReactNode }) {
     try {
       await fetch("/api/auth/session", { method: "DELETE", cache: "no-store" });
     } finally {
+      await clearCachedAuthUser();
       setState({ status: "unauthenticated", user: null, error: null });
     }
   }

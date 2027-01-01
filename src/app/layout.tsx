@@ -4,6 +4,7 @@ import { Geist } from "next/font/google";
 import { TelegramAuthProvider } from "@/components/auth/telegram-auth-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { ThemeProvider } from "@/components/providers/theme-provider";
+import { OfflineProvider } from "@/components/offline/offline-provider";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 
@@ -21,7 +22,9 @@ export default function RootLayout({ children }: Readonly<{ children: import("re
         <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           <TelegramAuthProvider>
-            <AppShell>{children}</AppShell>
+            <OfflineProvider>
+              <AppShell>{children}</AppShell>
+            </OfflineProvider>
           </TelegramAuthProvider>
         </ThemeProvider>
       </body>

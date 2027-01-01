@@ -7,6 +7,12 @@ import { MathContent } from "@/components/practice/math-content";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { formatTimerSeconds } from "@/lib/exams";
 import { FREE_QUESTION_LIMIT } from "@/lib/subscriptions";
+import {
+  cacheExamState,
+  cacheQuestions,
+  readCachedExamState,
+  readCachedQuestions,
+} from "@/lib/offline/db";
 
 type AnswerLetter = "A" | "B" | "C" | "D";
 type ViewMode = "exam" | "answers";
@@ -97,6 +103,7 @@ export function ExamRunner({
         const body = (await response.json()) as ExamResponse;
         if (!response.ok) throw new Error(body.error ?? "Questions could not be loaded.");
         if (!active) return;
+        await cacheQuestions(buildQuery(false), body);
         setQuestions(body.questions ?? []);
         setTotalQuestions(body.totalQuestions ?? body.questions?.length ?? 0);
         setFreeLimit(body.freeLimit ?? FREE_QUESTION_LIMIT);
@@ -108,7 +115,25 @@ export function ExamRunner({
         setIsPaperLocked(Boolean(body.locked));
         setIsTruncated(Boolean(body.isTruncated));
       } catch (caught) {
-        if (active) setError(caught instanceof Error ? caught.message : "Questions could not be loaded.");
+        if (active) {
+          try {
+            const cached = await readCachedQuestions<ExamResponse>(buildQuery(false));
+            if (cached) {
+              setQuestions(cached.questions ?? []);
+              setTotalQuestions(cached.totalQuestions ?? cached.questions?.length ?? 0);
+              setFreeLimit(cached.freeLimit ?? FREE_QUESTION_LIMIT);
+              if (typeof cached.durationMinutes === "number") setSecondsLeft(cached.durationMinutes * 60);
+              setHasFullAccess(Boolean(cached.hasFullAccess));
+              setIsPaperLocked(Boolean(cached.locked));
+              setIsTruncated(Boolean(cached.isTruncated));
+              setError(null);
+            } else {
+              setError(caught instanceof Error ? caught.message : "Questions could not be loaded.");
+            }
+          } catch {
+            setError(caught instanceof Error ? caught.message : "Questions could not be loaded.");
+          }
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -118,6 +143,37 @@ export function ExamRunner({
       active = false;
     };
   }, [buildQuery]);
+
+  useEffect(() => {
+    let active = true;
+    void readCachedExamState<{
+      selectedAnswers: Record<string, AnswerLetter>;
+      revealedIds: Record<string, boolean>;
+      flagged: Record<string, boolean>;
+      currentIndex: number;
+      secondsLeft: number;
+    }>(buildQuery(false)).then((state) => {
+      if (!active || !state) return;
+      setSelectedAnswers(state.selectedAnswers);
+      setRevealedIds(state.revealedIds);
+      setFlagged(state.flagged);
+      setCurrentIndex(state.currentIndex);
+      setSecondsLeft(state.secondsLeft);
+    });
+    return () => {
+      active = false;
+    };
+  }, [buildQuery]);
+
+  useEffect(() => {
+    void cacheExamState(buildQuery(false), {
+      selectedAnswers,
+      revealedIds,
+      flagged,
+      currentIndex,
+      secondsLeft,
+    });
+  }, [buildQuery, selectedAnswers, revealedIds, flagged, currentIndex, secondsLeft]);
 
   useEffect(() => {
     if (loading || timerPaused || finished || showPaywall || isPaperLocked || mode === "answers") return;
@@ -135,10 +191,21 @@ export function ExamRunner({
       const response = await fetch(`/api/exams/questions?${buildQuery(true)}`, { cache: "no-store" });
       const body = (await response.json()) as ExamResponse;
       if (!response.ok || !body.questions) throw new Error(body.error ?? "Answers could not be loaded.");
+      await cacheQuestions(buildQuery(true), body);
       setQuestions(body.questions);
       setAnswersLoaded(true);
       return body.questions;
     } catch (caught) {
+      try {
+        const cached = await readCachedQuestions<ExamResponse>(buildQuery(true));
+        if (cached?.questions) {
+          setQuestions(cached.questions);
+          setAnswersLoaded(true);
+          return cached.questions;
+        }
+      } catch {
+        // Continue to the error state below.
+      }
       setError(caught instanceof Error ? caught.message : "Answers could not be loaded.");
       return null;
     } finally {
