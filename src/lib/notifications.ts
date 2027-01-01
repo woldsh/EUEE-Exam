@@ -237,7 +237,7 @@ export async function publishSubscriptionExpiryReminders(admin: AdminClient, now
     user_id: string;
     plan_name: string;
     stream: AcademicStream;
-    expires_at: string;
+    expires_at: string | null;
   }[] = [];
 
   for (let offset = 0; ; offset += 1_000) {
@@ -268,7 +268,7 @@ export async function publishSubscriptionExpiryReminders(admin: AdminClient, now
 
   const entries = dueRows.flatMap((row) => {
     const recipient = recipients.get(row.user_id);
-    if (!recipient) return [];
+    if (!recipient || !row.expires_at) return [];
     const expiryDate = new Intl.DateTimeFormat("en", {
       dateStyle: "medium",
       timeZone: "Africa/Addis_Ababa",
