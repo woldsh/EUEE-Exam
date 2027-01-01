@@ -10,7 +10,13 @@ type LanguageContextValue = {
   t: (source: string) => string;
 };
 
-const LanguageContext = createContext<LanguageContextValue | null>(null);
+const fallbackLanguageContext: LanguageContextValue = {
+  locale: "en",
+  setLocale: () => {},
+  t: (source) => translate("en", source),
+};
+
+const LanguageContext = createContext<LanguageContextValue>(fallbackLanguageContext);
 
 export function LanguageProvider({
   initialLocale,
@@ -40,7 +46,5 @@ export function LanguageProvider({
 }
 
 export function useLanguage() {
-  const value = useContext(LanguageContext);
-  if (!value) throw new Error("useLanguage must be used within LanguageProvider.");
-  return value;
+  return useContext(LanguageContext);
 }
