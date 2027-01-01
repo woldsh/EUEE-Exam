@@ -22,6 +22,8 @@ export type SubscriptionRequestRow = {
   status: "pending" | "approved" | "rejected";
   expires_at: string | null;
   created_at: string;
+  receipt_number: string | null;
+  audit_events: { eventType: string; createdAt: string }[];
 };
 
 function toDateInputValue(iso: string | null): string {
@@ -357,7 +359,26 @@ export function AdminPaymentsPanel({
                     <span>Requested</span>
                     <strong>{new Date(req.created_at).toLocaleDateString()}</strong>
                   </div>
+                  {req.receipt_number ? (
+                    <div>
+                      <span>Receipt</span>
+                      <strong><code>{req.receipt_number}</code></strong>
+                    </div>
+                  ) : null}
                 </div>
+
+                {req.audit_events.length ? (
+                  <details className="admin-audit-history">
+                    <summary>Audit history ({req.audit_events.length})</summary>
+                    <ul>
+                      {req.audit_events.map((event, index) => (
+                        <li key={`${event.eventType}-${event.createdAt}-${index}`}>
+                          {event.eventType.replaceAll("_", " ")} · {new Date(event.createdAt).toLocaleString()}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
 
                 {isEditing ? (
                   <div className="admin-edit-box">

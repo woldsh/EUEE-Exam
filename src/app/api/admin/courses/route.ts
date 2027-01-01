@@ -7,10 +7,29 @@ import {
   isValidSlug,
   slugifyCourseName,
 } from "@/lib/streams";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { AcademicStream } from "@/lib/supabase/database.types";
+import { publishStreamAnnouncement } from "@/lib/notifications";
+
+type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function announceCourse(admin: AdminClient, course: { id: string; name: string; slug: string; stream: AcademicStream }) {
+  try {
+    return await publishStreamAnnouncement(admin, course.stream, {
+      type: "new_course",
+      title: `New course: ${course.name}`,
+      message: `${course.name} is now available in the course catalog.`,
+      href: `/subjects/${course.slug}`,
+      eventKey: `new-course:${course.id}`,
+    });
+  } catch (error) {
+    console.error("New course announcement failed:", error);
+    return null;
+  }
 }
 
 export async function GET() {
@@ -128,10 +147,18 @@ export async function POST(request: Request) {
         }
         return NextResponse.json({ error: "Course could not be created." }, { status: 503 });
       }
+      const course = { ...fallbackInsert.data, stream: inferStreamFromSlug(fallbackInsert.data.slug) };
+      const announcement = await announceCourse(admin, course);
+      const warning = !announcement
+        ? "Course created, but its announcement could not be saved. Apply the notifications migration."
+        : announcement.failed > 0
+          ? `${announcement.failed} Telegram announcement(s) could not be delivered.`
+          : "Course created, but run the stream migration (npx supabase db push --remote) to persist custom stream assignments.";
       return NextResponse.json(
         {
-          course: { ...fallbackInsert.data, stream: inferStreamFromSlug(fallbackInsert.data.slug) },
-          warning: "Course created, but run the stream migration (npx supabase db push --remote) to persist custom stream assignments.",
+          course,
+          ...(announcement ? { announcement } : {}),
+          warning,
         },
         { status: 201, headers: { "Cache-Control": "no-store" } },
       );
@@ -139,8 +166,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Course could not be created." }, { status: 503 });
   }
 
+  const announcement = await announceCourse(admin, insertResult.data);
+  const warning = !announcement
+    ? "Course created, but its announcement could not be saved. Apply the notifications migration."
+    : announcement.failed > 0
+      ? `${announcement.failed} Telegram announcement(s) could not be delivered.`
+      : undefined;
   return NextResponse.json(
-    { course: insertResult.data },
+    {
+      course: insertResult.data,
+      ...(announcement ? { announcement } : {}),
+      ...(warning ? { warning } : {}),
+    },
     { status: 201, headers: { "Cache-Control": "no-store" } },
   );
 }

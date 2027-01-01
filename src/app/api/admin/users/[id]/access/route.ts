@@ -40,7 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const { data: student } = await admin
     .from("users")
-    .select("telegram_id")
+    .select("id, telegram_id")
     .eq("id", targetUserId)
     .maybeSingle();
 
@@ -66,6 +66,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     await notifyStudentPaymentDecision({
+      admin,
+      studentUserId: student?.id,
+      eventKey: `admin-access:revoked:${targetUserId}:${Date.now()}`,
       studentTelegramId: student?.telegram_id,
       action: "reject",
       planName: "Full Access",
@@ -207,6 +210,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   await notifyStudentPaymentDecision({
+    admin,
+    studentUserId: targetUserId,
+    eventKey: `admin-access:granted:${data.id}`,
     studentTelegramId: student?.telegram_id,
     action: "approve",
     planName: plan.name,

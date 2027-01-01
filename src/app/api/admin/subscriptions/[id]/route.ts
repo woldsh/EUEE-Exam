@@ -91,6 +91,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       .maybeSingle();
 
     await notifyStudentPaymentDecision({
+      admin,
+      studentUserId: existing.user_id,
+      eventKey: `payment-decision:${id}:revoked`,
       studentTelegramId: student?.telegram_id,
       action: "reject",
       planName: existing.plan_name,

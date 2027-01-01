@@ -2,6 +2,7 @@ import type { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { AcademicStream } from "@/lib/supabase/database.types";
 import { getStreamLabel } from "@/lib/streams";
 import { isMissingSubscriptionTableError } from "@/lib/subscriptions";
+import { createUserNotification } from "@/lib/notifications";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 
@@ -164,20 +165,46 @@ export async function notifyAdminsOfPaymentRequest({
  * Sends a direct Telegram notification to a student when their payment is approved or rejected.
  */
 export async function notifyStudentPaymentDecision({
+  admin,
+  studentUserId,
+  eventKey,
   studentTelegramId,
   action,
   planName,
   stream,
   expiresAt,
+  receiptNumber,
   adminNote,
 }: {
+  admin?: AdminClient;
+  studentUserId?: string;
+  eventKey?: string;
   studentTelegramId: string | null | undefined;
   action: "approve" | "reject";
   planName: string;
   stream?: AcademicStream;
   expiresAt?: string | null;
+  receiptNumber?: string | null;
   adminNote?: string | null;
 }): Promise<void> {
+  if (admin && studentUserId && eventKey) {
+    const streamText = stream ? ` (${getStreamLabel(stream)})` : "";
+    const message = action === "approve"
+      ? `Your ${planName}${streamText} subscription is active${expiresAt ? ` until ${new Date(expiresAt).toLocaleDateString()}` : ""}.${receiptNumber ? ` Receipt: ${receiptNumber}.` : ""}`
+      : `Your ${planName} payment request could not be verified.${adminNote ? ` ${adminNote}` : ""}`;
+    try {
+      await createUserNotification(admin, studentUserId, {
+        type: action === "approve" ? "payment_approved" : "payment_rejected",
+        title: action === "approve" ? "Payment approved" : "Payment not approved",
+        message,
+        href: action === "approve" ? "/profile" : "/subscribe",
+        eventKey,
+      });
+    } catch (error) {
+      console.error("Could not save payment decision notification:", error);
+    }
+  }
+
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   if (!botToken || !studentTelegramId || !/^\d+$/.test(studentTelegramId)) return;
 
@@ -191,6 +218,7 @@ export async function notifyStudentPaymentDecision({
           "✅ <b>Payment Approved!</b>",
           `Your <b>${escapeHtml(planName)}${escapeHtml(streamText)}</b> subscription is now active.`,
           expiryText ? `Full access until: <b>${escapeHtml(expiryText)}</b>` : null,
+          receiptNumber ? `Receipt number: <b>${escapeHtml(receiptNumber)}</b>` : null,
           "Open EUEE Exam to access all exams, full questions, and answers.",
         ]
           .filter(Boolean)
@@ -239,6 +267,7 @@ export type DecisionResult =
         expires_at: string | null;
         reviewed_at: string | null;
         admin_note: string | null;
+        receipt_number?: string | null;
       };
       studentTelegramId: string | null;
     }
@@ -280,7 +309,7 @@ export async function processSubscriptionDecision(
 
   const { data: student } = await admin
     .from("users")
-    .select("telegram_id")
+    .select("id, telegram_id")
     .eq("id", existing.user_id)
     .maybeSingle();
   const studentTelegramId = student?.telegram_id ?? null;
@@ -307,13 +336,16 @@ export async function processSubscriptionDecision(
     }
 
     await notifyStudentPaymentDecision({
+      admin,
+      studentUserId: existing.user_id,
+      eventKey: `payment-decision:${requestId}:reject`,
       studentTelegramId,
       action: "reject",
       planName: data.plan_name,
       adminNote: cleanedNote,
     });
 
-    return { ok: true, request: data, studentTelegramId };
+    return { ok: true, request: { ...data, receipt_number: null }, studentTelegramId };
   }
 
   // Approve: extend from active expiration of the same stream (or 'both') if user already has it.
@@ -354,12 +386,28 @@ export async function processSubscriptionDecision(
     return { ok: false, status: 503, error: "Could not approve this payment." };
   }
 
+  let receiptNumber: string | null = null;
+  const receiptResult = await admin
+    .from("payment_receipts")
+    .select("receipt_number")
+    .eq("subscription_request_id", data.id)
+    .maybeSingle();
+  if (receiptResult.error) {
+    console.error("Approved payment receipt could not be loaded:", receiptResult.error.message);
+  } else {
+    receiptNumber = receiptResult.data?.receipt_number ?? null;
+  }
+
   await notifyStudentPaymentDecision({
+    admin,
+    studentUserId: existing.user_id,
+    eventKey: `payment-decision:${requestId}:approve`,
     studentTelegramId,
     action: "approve",
     planName: data.plan_name,
     stream: existing.stream,
     expiresAt: data.expires_at,
+    receiptNumber,
   });
 
   // Automatically credit 15% referral commission if this student was invited by another user.
@@ -414,5 +462,5 @@ export async function processSubscriptionDecision(
     // Non-fatal: subscription approval already succeeded.
   }
 
-  return { ok: true, request: data, studentTelegramId };
+  return { ok: true, request: { ...data, receipt_number: receiptNumber }, studentTelegramId };
 }

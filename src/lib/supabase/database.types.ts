@@ -62,6 +62,7 @@ export type Database = {
           reviewed_at: string | null;
           starts_at: string | null;
           expires_at: string | null;
+          resubmission_of?: string | null;
           created_at: string;
           updated_at: string;
         },
@@ -82,6 +83,7 @@ export type Database = {
           reviewed_at?: string | null;
           starts_at?: string | null;
           expires_at?: string | null;
+          resubmission_of?: string | null;
           created_at?: string;
           updated_at?: string;
         }
@@ -156,6 +158,80 @@ export type Database = {
           badge?: string | null;
           sort_order?: number;
           updated_at?: string;
+        }
+      >;
+      notifications: Table<
+        {
+          id: string;
+          user_id: string;
+          type: "payment_approved" | "payment_rejected" | "subscription_expiring" | "new_course" | "new_exam";
+          title: string;
+          message: string;
+          href: string;
+          dedupe_key: string;
+          read_at: string | null;
+          created_at: string;
+        },
+        {
+          id?: string;
+          user_id: string;
+          type: "payment_approved" | "payment_rejected" | "subscription_expiring" | "new_course" | "new_exam";
+          title: string;
+          message: string;
+          href?: string;
+          dedupe_key: string;
+          read_at?: string | null;
+          created_at?: string;
+        }
+      >;
+      payment_receipts: Table<
+        {
+          id: string;
+          subscription_request_id: string;
+          user_id: string;
+          receipt_number: string;
+          plan_name: string;
+          stream: AcademicStream;
+          amount_etb: number;
+          payment_method: "telebirr" | "cbe";
+          transaction_reference: string;
+          issued_at: string;
+          expires_at: string;
+        },
+        {
+          id?: string;
+          subscription_request_id: string;
+          user_id: string;
+          receipt_number: string;
+          plan_name: string;
+          stream: AcademicStream;
+          amount_etb: number;
+          payment_method: "telebirr" | "cbe";
+          transaction_reference: string;
+          issued_at?: string;
+          expires_at: string;
+        }
+      >;
+      subscription_request_audit: Table<
+        {
+          id: number;
+          subscription_request_id: string;
+          user_id: string;
+          actor_user_id: string | null;
+          event_type: "submitted" | "resubmitted" | "payment_approved" | "payment_rejected" | "access_granted" | "access_revoked" | "access_updated";
+          old_values: Json | null;
+          new_values: Json;
+          created_at: string;
+        },
+        {
+          id?: number;
+          subscription_request_id: string;
+          user_id: string;
+          actor_user_id?: string | null;
+          event_type: "submitted" | "resubmitted" | "payment_approved" | "payment_rejected" | "access_granted" | "access_revoked" | "access_updated";
+          old_values?: Json | null;
+          new_values: Json;
+          created_at?: string;
         }
       >;
     };

@@ -49,3 +49,11 @@ Previously viewed practice and exam question data is stored in IndexedDB.
 - Exam answers, flags, question position, and remaining timer are preserved locally in IndexedDB.
 - A connection status and install prompt appear as needed.
 - Login, Telegram authentication, subscription payments, withdrawals, and server-created final submissions remain network-required operations.
+
+## Notifications
+
+Apply the notifications migration with `npx supabase db push --remote`. Payment decisions are recorded in each student's notification history and sent by Telegram. The daily Vercel Cron job sends one reminder three days before an active subscription expires; configure a random server-only `CRON_SECRET` in `.env.local` and Vercel. New courses and exam papers notify active subscribers of the corresponding stream in-app and through Telegram. Students can review and mark notifications read from their profile.
+
+## Payments and subscriptions
+
+Apply `202701010002_payment_automation.sql` after the subscription-request migration. It adds cross-method transaction-reference deduplication, payment receipts, request audit history, and rejected-request resubmission links. Before creating the global deduplication index, the migration checks for existing duplicate references among non-rejected requests and stops with the conflicting references; review them without deleting historical payment records, then retry. Approved payments receive a numbered receipt, shown to the student and included in Telegram approval messages. Students must upload the receipt screenshot again when resubmitting a rejected payment because screenshots are forwarded to Telegram and are not stored. Subscription access ends immediately at expiry; there is no grace period. Admin payment requests continue to be sent to the configured Telegram admin queue.

@@ -207,6 +207,7 @@ export function AdminDashboard() {
       });
       const body = (await response.json()) as {
         course?: Subject;
+        announcement?: { notified: number; sent: number; failed: number };
         warning?: string;
         error?: string;
       };
@@ -217,9 +218,13 @@ export function AdminDashboard() {
       setCourseDescription("");
       setCourseImageUrl("");
       setCourseNotice(
-        body.warning
-          ? `Added "${body.course?.name ?? trimmedName}". ${body.warning}`
-          : `Added course "${body.course?.name ?? trimmedName}" to ${getStreamLabel(courseStream)}.`,
+        [
+          `Added course "${body.course?.name ?? trimmedName}" to ${getStreamLabel(courseStream)}.`,
+          body.announcement
+            ? `Notified ${body.announcement.notified} subscribed students via app history; Telegram sent ${body.announcement.sent}.`
+            : null,
+          body.warning,
+        ].filter(Boolean).join(" "),
       );
       if (body.course?.slug) setSelectedCourseSlug(body.course.slug);
       await loadDashboard();
@@ -407,7 +412,9 @@ export function AdminDashboard() {
         imported?: number;
         createdCourses?: { name: string; slug: string; stream: AcademicStream }[];
         createdExams?: { id: string; name: string; year: number; month: number | null; count: number }[];
+        announcements?: { notifications: number; telegramSent: number; telegramFailed: number };
         targetSlug?: string | null;
+        warning?: string;
         error?: string;
       };
       if (!response.ok) throw new Error(body.error ?? "Questions could not be saved.");
@@ -423,6 +430,10 @@ export function AdminDashboard() {
             ? `Saved as separate exam ${examSummary}.`
             : `Saved ${body.imported ?? 0} question${body.imported === 1 ? "" : "s"} to the question bank!`,
           createdNames.length > 0 ? `Created course: ${createdNames.join(", ")}.` : null,
+          body.announcements
+            ? `Created ${body.announcements.notifications} in-app announcement(s); Telegram sent ${body.announcements.telegramSent}.`
+            : null,
+          body.warning,
         ]
           .filter(Boolean)
           .join(" "),

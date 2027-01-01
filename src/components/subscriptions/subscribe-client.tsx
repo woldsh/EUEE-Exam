@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getStreamLabel, type StreamSlug } from "@/lib/streams";
 import {
   PAYMENT_METHODS,
@@ -31,6 +31,7 @@ export function SubscribeClient({
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("telebirr");
   const [transactionRef, setTransactionRef] = useState("");
+  const [resubmissionId, setResubmissionId] = useState<string | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -41,7 +42,7 @@ export function SubscribeClient({
     ? `/subjects/${courseSlug}${streamParam ? `?stream=${encodeURIComponent(streamParam)}` : ""}`
     : "/subjects";
 
-  async function refreshAccess() {
+  const refreshAccess = useCallback(async () => {
     try {
       const res = await fetch("/api/subscriptions", { cache: "no-store" });
       if (res.ok) {
@@ -50,7 +51,7 @@ export function SubscribeClient({
     } catch {
       // ignore transient error
     }
-  }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -70,6 +71,18 @@ export function SubscribeClient({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const refresh = () => void refreshAccess();
+    const intervalId = window.setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [refreshAccess]);
 
   useEffect(() => {
     return () => {
@@ -130,6 +143,7 @@ export function SubscribeClient({
       formData.append("stream", selectedStream);
       formData.append("paymentMethod", paymentMethod);
       if (ref) formData.append("transactionReference", ref);
+      if (resubmissionId) formData.append("resubmissionOf", resubmissionId);
       if (courseSlug) formData.append("subjectSlug", courseSlug);
       if (receiptFile) formData.append("receipt", receiptFile);
 
@@ -146,6 +160,7 @@ export function SubscribeClient({
         text: body.message ?? "Receipt sent to admin on Telegram! Access activates after approval.",
       });
       setTransactionRef("");
+      setResubmissionId(null);
       clearReceipt();
       setSelectedPlan(null);
       await refreshAccess();
@@ -165,7 +180,14 @@ export function SubscribeClient({
     <div className="exam-screen-shell sub-page-shell">
       <header className="exam-topbar">
         {selectedPlan ? (
-          <button type="button" className="exam-back-btn" onClick={() => setSelectedPlan(null)}>
+          <button
+            type="button"
+            className="exam-back-btn"
+            onClick={() => {
+              setSelectedPlan(null);
+              setResubmissionId(null);
+            }}
+          >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M19 12H5M12 19l-7-7 7-7" />
             </svg>
@@ -200,6 +222,20 @@ export function SubscribeClient({
         </div>
       ) : null}
 
+      {access?.receipts.length ? (
+        <section className="sub-active-card" aria-label="Payment receipts">
+          <div>
+            <strong>Payment receipts</strong>
+            {access.receipts.map((receipt) => (
+              <small key={receipt.id}>
+                {receipt.receiptNumber} · {receipt.planName} · ETB {receipt.amountEtb} ·{" "}
+                {new Date(receipt.issuedAt).toLocaleDateString()}
+              </small>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {access?.pendingRequest && !selectedPlan ? (
         <div className="sub-pending-card" role="status">
           <span className="sub-banner-icon is-pending" aria-hidden="true">⏳</span>
@@ -211,6 +247,39 @@ export function SubscribeClient({
               <code>{access.pendingRequest.transactionReference}</code>
             </small>
           </div>
+        </div>
+      ) : null}
+
+      {access?.rejectedRequest && !selectedPlan ? (
+        <div className="sub-pending-card" role="status">
+          <span className="sub-banner-icon is-pending" aria-hidden="true">!</span>
+          <div className="sub-banner-copy">
+            <strong>Payment request rejected</strong>
+            <small>
+              {access.rejectedRequest.planName} · {access.rejectedRequest.adminNote || "Please review your payment details and submit the receipt again."}
+            </small>
+          </div>
+          <button
+            type="button"
+            className="sub-banner-btn"
+            onClick={() => {
+              const rejected = access.rejectedRequest;
+              if (!rejected) return;
+              const plan = plans.find((item) => item.code === rejected.planCode);
+              if (!plan) {
+                setNotice({ type: "error", text: "The rejected plan is no longer available. Please contact support." });
+                return;
+              }
+              setSelectedPlan(plan);
+              setSelectedStream(rejected.stream === "social-science" ? "social-science" : "natural-science");
+              setPaymentMethod(rejected.paymentMethod);
+              setTransactionRef(rejected.transactionReference);
+              setResubmissionId(rejected.id);
+              setNotice(null);
+            }}
+          >
+            Resubmit →
+          </button>
         </div>
       ) : null}
 
@@ -289,6 +358,7 @@ export function SubscribeClient({
                   className="sub-choose-btn"
                   onClick={() => {
                     setSelectedPlan(plan);
+                    setResubmissionId(null);
                     setNotice(null);
                   }}
                 >
@@ -305,7 +375,7 @@ export function SubscribeClient({
       ) : (
         <form className="sub-payment-card" onSubmit={(event) => void handleSubmitPayment(event)}>
           <div className="sub-pay-intro">
-            <h2>Payment instructions</h2>
+            <h2>{resubmissionId ? "Resubmit rejected payment" : "Payment instructions"}</h2>
             <p>Send the exact amount below, then upload your receipt screenshot (sent directly to admin on Telegram — not stored in the database).</p>
           </div>
 
@@ -370,7 +440,10 @@ export function SubscribeClient({
           {/* Receipt Screenshot Upload — forwarded directly to Telegram Bot, NOT saved to DB */}
           <div className="sub-receipt-section">
             <span className="sub-field-label">
-              Receipt screenshot image <small className="sub-label-hint">(recommended)</small>
+              Receipt screenshot image{" "}
+              <small className="sub-label-hint">
+                {resubmissionId ? "(required again for verification)" : "(recommended)"}
+              </small>
             </span>
 
             {receiptPreviewUrl && receiptFile ? (

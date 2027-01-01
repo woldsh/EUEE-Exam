@@ -29,17 +29,42 @@ export async function GET() {
   const userIds = [...new Set(rows.map((row) => row.user_id))];
   const subjectIds = [...new Set(rows.flatMap((row) => (row.subject_id ? [row.subject_id] : [])))];
 
-  const [usersRes, subjectsRes] = await Promise.all([
+  const requestIds = rows.map((row) => row.id);
+  const [usersRes, subjectsRes, receiptsRes, auditRes] = await Promise.all([
     userIds.length
       ? admin.from("users").select("id, display_name, username, telegram_id").in("id", userIds)
       : Promise.resolve({ data: [], error: null }),
     subjectIds.length
       ? admin.from("subjects").select("id, name, slug").in("id", subjectIds)
       : Promise.resolve({ data: [], error: null }),
+    admin
+      .from("payment_receipts")
+      .select("subscription_request_id, receipt_number")
+      .in("subscription_request_id", requestIds),
+    admin
+      .from("subscription_request_audit")
+      .select("subscription_request_id, event_type, created_at")
+      .in("subscription_request_id", requestIds)
+      .order("created_at", { ascending: false }),
   ]);
 
   const usersById = new Map((usersRes.data ?? []).map((u) => [u.id, u]));
   const subjectsById = new Map((subjectsRes.data ?? []).map((s) => [s.id, s]));
+  const receiptByRequestId = new Map(
+    (receiptsRes.data ?? []).map((receipt) => [receipt.subscription_request_id, receipt.receipt_number]),
+  );
+  const auditByRequestId = new Map<string, { eventType: string; createdAt: string }[]>();
+  for (const event of auditRes.data ?? []) {
+    const events = auditByRequestId.get(event.subscription_request_id) ?? [];
+    events.push({ eventType: event.event_type, createdAt: event.created_at });
+    auditByRequestId.set(event.subscription_request_id, events);
+  }
+  if (receiptsRes.error && !isMissingSubscriptionTableError(receiptsRes.error)) {
+    console.error("Could not load payment receipts for admin:", receiptsRes.error.message);
+  }
+  if (auditRes.error && !isMissingSubscriptionTableError(auditRes.error)) {
+    console.error("Could not load payment audit history for admin:", auditRes.error.message);
+  }
 
   const enriched = rows.map((row) => {
     const student = usersById.get(row.user_id);
@@ -50,6 +75,8 @@ export async function GET() {
       student_username: student?.username ?? null,
       student_telegram_id: student?.telegram_id ?? null,
       course_name: subject?.name ?? null,
+      receipt_number: receiptByRequestId.get(row.id) ?? null,
+      audit_events: auditByRequestId.get(row.id) ?? [],
     };
   });
 

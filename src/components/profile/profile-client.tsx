@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ErrorState, LoadingState } from "@/components/ui/states";
+import { NotificationCenter } from "@/components/profile/notification-center";
 import { getStreamLabel } from "@/lib/streams";
 import type { PaymentMethod } from "@/lib/subscriptions";
 import type { UserAccessStatus } from "@/lib/subscriptions-server";
@@ -241,6 +242,8 @@ export function ProfileClient() {
         </Link>
         <h1 className="exam-topbar-title">Your profile</h1>
       </header>
+
+      <NotificationCenter />
 
       {/* Card 1: Student Account Card */}
       <section className="prof-account-card">

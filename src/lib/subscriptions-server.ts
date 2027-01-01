@@ -12,6 +12,18 @@ export type ActivePlanSummary = {
   expiresAt: string;
 };
 
+export type PaymentReceiptSummary = {
+  id: string;
+  receiptNumber: string;
+  planName: string;
+  stream: AcademicStream;
+  amountEtb: number;
+  paymentMethod: "telebirr" | "cbe";
+  transactionReference: string;
+  issuedAt: string;
+  expiresAt: string;
+};
+
 export type UserAccessStatus = {
   hasFullAccess: boolean;
   unlockedStreams: StreamSlug[];
@@ -29,6 +41,17 @@ export type UserAccessStatus = {
     transactionReference: string;
     createdAt: string;
   } | null;
+  rejectedRequest: {
+    id: string;
+    planCode: PlanCode;
+    planName: string;
+    stream: AcademicStream;
+    amountEtb: number;
+    paymentMethod: "telebirr" | "cbe";
+    transactionReference: string;
+    adminNote: string | null;
+  } | null;
+  receipts: PaymentReceiptSummary[];
 };
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
@@ -45,7 +68,7 @@ export async function getUserAccessStatus(admin: AdminClient, userId: string): P
   }
 
   const nowIso = new Date().toISOString();
-  const [activeRes, pendingRes] = await Promise.all([
+  const [activeRes, pendingRes, rejectedRes] = await Promise.all([
     admin
       .from("subscription_requests")
       .select("id, plan_code, plan_name, stream, expires_at")
@@ -61,9 +84,20 @@ export async function getUserAccessStatus(admin: AdminClient, userId: string): P
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    admin
+      .from("subscription_requests")
+      .select("id, plan_code, plan_name, stream, amount_etb, payment_method, transaction_reference, admin_note")
+      .eq("user_id", userId)
+      .eq("status", "rejected")
+      .order("reviewed_at", { ascending: false })
+      .limit(50),
   ]);
 
-  if (isMissingSubscriptionTableError(activeRes.error) || isMissingSubscriptionTableError(pendingRes.error)) {
+  if (
+    isMissingSubscriptionTableError(activeRes.error) ||
+    isMissingSubscriptionTableError(pendingRes.error) ||
+    isMissingSubscriptionTableError(rejectedRes.error)
+  ) {
     return {
       hasFullAccess: isAdmin,
       unlockedStreams: isAdmin ? ["natural-science", "social-science"] : [],
@@ -72,7 +106,30 @@ export async function getUserAccessStatus(admin: AdminClient, userId: string): P
       activePlan: null,
       activePlans: [],
       pendingRequest: null,
+      rejectedRequest: null,
+      receipts: [],
     };
+  }
+
+  const [receiptsRes, resubmissionsRes] = await Promise.all([
+    admin
+      .from("payment_receipts")
+      .select("id, receipt_number, plan_name, stream, amount_etb, payment_method, transaction_reference, issued_at, expires_at")
+      .eq("user_id", userId)
+      .order("issued_at", { ascending: false })
+      .limit(20),
+    admin
+      .from("subscription_requests")
+      .select("resubmission_of")
+      .eq("user_id", userId)
+      .in("status", ["pending", "approved"])
+      .not("resubmission_of", "is", null),
+  ]);
+  if (receiptsRes.error && !isMissingSubscriptionTableError(receiptsRes.error)) {
+    console.error("Could not load payment receipt history:", receiptsRes.error.message);
+  }
+  if (resubmissionsRes.error && !isMissingSubscriptionTableError(resubmissionsRes.error)) {
+    console.error("Could not check rejected payment resubmissions:", resubmissionsRes.error.message);
   }
 
   const activeRows = (activeRes.data ?? []).filter((r) => Boolean(r.expires_at));
@@ -101,6 +158,8 @@ export async function getUserAccessStatus(admin: AdminClient, userId: string): P
 
   const unlockedStreams = [...unlockedSet];
   const pendingRow = pendingRes.data;
+  const resubmittedIds = new Set((resubmissionsRes.data ?? []).map((row) => row.resubmission_of));
+  const rejectedRow = (rejectedRes.data ?? []).find((row) => !resubmittedIds.has(row.id)) ?? null;
 
   return {
     hasFullAccess:
@@ -123,5 +182,28 @@ export async function getUserAccessStatus(admin: AdminClient, userId: string): P
           createdAt: pendingRow.created_at,
         }
       : null,
+    rejectedRequest: rejectedRow
+        ? {
+            id: rejectedRow.id,
+            planCode: rejectedRow.plan_code,
+            planName: rejectedRow.plan_name,
+            stream: isAcademicStream(rejectedRow.stream) ? rejectedRow.stream : "both",
+            amountEtb: rejectedRow.amount_etb,
+            paymentMethod: rejectedRow.payment_method,
+            transactionReference: rejectedRow.transaction_reference,
+            adminNote: rejectedRow.admin_note,
+          }
+        : null,
+    receipts: (receiptsRes.data ?? []).map((receipt) => ({
+        id: receipt.id,
+        receiptNumber: receipt.receipt_number,
+        planName: receipt.plan_name,
+        stream: isAcademicStream(receipt.stream) ? receipt.stream : "both",
+        amountEtb: receipt.amount_etb,
+        paymentMethod: receipt.payment_method,
+        transactionReference: receipt.transaction_reference,
+        issuedAt: receipt.issued_at,
+        expiresAt: receipt.expires_at,
+    })),
   };
 }

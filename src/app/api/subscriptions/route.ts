@@ -34,6 +34,7 @@ export async function POST(request: Request) {
   let transactionRefRaw = "";
   let subjectSlugRaw = "";
   let subjectIdRaw = "";
+  let resubmissionIdRaw = "";
   let receiptFile: File | null = null;
 
   const contentType = request.headers.get("content-type") ?? "";
@@ -53,6 +54,8 @@ export async function POST(request: Request) {
     subjectSlugRaw = typeof slugVal === "string" ? slugVal.trim().toLowerCase() : "";
     const idVal = formData.get("subjectId");
     subjectIdRaw = typeof idVal === "string" ? idVal.trim() : "";
+    const resubmissionVal = formData.get("resubmissionOf");
+    resubmissionIdRaw = typeof resubmissionVal === "string" ? resubmissionVal.trim() : "";
 
     const maybeFile = formData.get("receipt");
     if (maybeFile instanceof File && maybeFile.size > 0) {
@@ -84,9 +87,35 @@ export async function POST(request: Request) {
     transactionRefRaw = typeof body.transactionReference === "string" ? body.transactionReference.trim() : "";
     subjectSlugRaw = typeof body.subjectSlug === "string" ? body.subjectSlug.trim().toLowerCase() : "";
     subjectIdRaw = typeof body.subjectId === "string" ? body.subjectId.trim() : "";
+    resubmissionIdRaw = typeof body.resubmissionOf === "string" ? body.resubmissionOf.trim() : "";
   }
 
   const { admin, userId } = check.context;
+  if (resubmissionIdRaw && !UUID_PATTERN.test(resubmissionIdRaw)) {
+    return NextResponse.json({ error: "Invalid rejected payment request ID." }, { status: 400 });
+  }
+
+  let rejectedRequest: { id: string; transaction_reference: string } | null = null;
+  if (resubmissionIdRaw) {
+    const { data, error } = await admin
+      .from("subscription_requests")
+      .select("id, transaction_reference")
+      .eq("id", resubmissionIdRaw)
+      .eq("user_id", userId)
+      .eq("status", "rejected")
+      .maybeSingle();
+    if (error) return NextResponse.json({ error: "Rejected request could not be checked." }, { status: 503 });
+    if (!data) return NextResponse.json({ error: "Only your rejected payment request can be resubmitted." }, { status: 404 });
+    rejectedRequest = data;
+    if (transactionRefRaw && transactionRefRaw.toLowerCase() !== data.transaction_reference.toLowerCase()) {
+      return NextResponse.json({ error: "A resubmission must use the original transaction reference." }, { status: 400 });
+    }
+    if (!receiptFile) {
+      return NextResponse.json({ error: "Please attach the receipt screenshot again for verification." }, { status: 400 });
+    }
+    if (!transactionRefRaw) transactionRefRaw = data.transaction_reference;
+  }
+
   const plan = await getLivePlanByCode(admin, planCodeRaw);
   if (!plan) {
     return NextResponse.json({ error: "Choose Monthly, Quarterly, or Yearly plan." }, { status: 400 });
@@ -181,6 +210,7 @@ export async function POST(request: Request) {
       duration_days: plan.durationDays,
       payment_method: paymentMethodRaw,
       transaction_reference: finalReference,
+      resubmission_of: rejectedRequest?.id ?? null,
       status: "pending",
     })
     .select("id, stream, plan_code, plan_name, amount_etb, duration_days, payment_method, transaction_reference, status, created_at")
@@ -226,7 +256,7 @@ export async function POST(request: Request) {
           sentToBot: true,
           migrationMissing: true,
           message:
-            "Receipt screenshot sent to admin on Telegram! (Admin: run `npx supabase db push --remote` once to also see pending requests in /admin and enable one-tap Approve.)",
+            "Receipt screenshot sent to admin on Telegram, but the database migration is pending. Apply all Supabase migrations to enable saved requests, receipts, and audit history.",
         },
         { status: 201, headers: { "Cache-Control": "no-store" } },
       );

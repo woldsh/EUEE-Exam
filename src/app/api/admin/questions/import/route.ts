@@ -16,9 +16,19 @@ import {
   slugifyCourseName,
 } from "@/lib/streams";
 import type { AcademicStream, Database } from "@/lib/supabase/database.types";
+import { publishStreamAnnouncement } from "@/lib/notifications";
 
 type QuestionRow = Database["public"]["Tables"]["questions"]["Insert"];
-type CreatedExamSummary = { id: string; name: string; year: number; month: number | null; count: number };
+type CreatedExamSummary = {
+  id: string;
+  name: string;
+  year: number;
+  month: number | null;
+  count: number;
+  courseName: string;
+  courseSlug: string;
+  stream: AcademicStream;
+};
 
 async function createUniqueExam(
   admin: ReturnType<typeof requireAdmin> extends Promise<infer R>
@@ -300,7 +310,14 @@ export async function POST(request: Request) {
           description: `${group.indices.length} questions · ${group.courseName}${group.source ? ` · ${group.source}` : ""}`,
           durationMinutes,
         });
-        createdExams.push({ ...createdExam, count: group.indices.length });
+        const target = resolvedTargets[group.indices[0]];
+        createdExams.push({
+          ...createdExam,
+          count: group.indices.length,
+          courseName: target.name,
+          courseSlug: target.slug,
+          stream: target.stream,
+        });
         for (const index of group.indices) {
           assignedExamIdByIndex.set(index, createdExam.id);
         }
@@ -451,6 +468,46 @@ export async function POST(request: Request) {
     );
   }
 
+  let announcementsFailed = false;
+  const announcementCounts = { notifications: 0, telegramSent: 0, telegramFailed: 0 };
+  for (const course of createdCourses) {
+    try {
+      const result = await publishStreamAnnouncement(admin, course.stream, {
+        type: "new_course",
+        title: `New course: ${course.name}`,
+        message: `${course.name} is now available in the course catalog.`,
+        href: `/subjects/${course.slug}`,
+        eventKey: `new-course:${course.id}`,
+      });
+      announcementCounts.notifications += result.notified;
+      announcementCounts.telegramSent += result.sent;
+      announcementCounts.telegramFailed += result.failed;
+      if (result.failed > 0) announcementsFailed = true;
+    } catch (announcementError) {
+      announcementsFailed = true;
+      console.error("New course announcement failed:", announcementError);
+    }
+  }
+  for (const exam of createdExams) {
+    try {
+      const examHref = `/subjects/${exam.courseSlug}/exams${exam.stream === "both" ? "" : `?stream=${exam.stream}`}`;
+      const result = await publishStreamAnnouncement(admin, exam.stream, {
+        type: "new_exam",
+        title: `New exam paper: ${exam.name}`,
+        message: `${exam.name} for ${exam.courseName} is now available to practice.`,
+        href: examHref,
+        eventKey: `new-exam:${exam.id}`,
+      });
+      announcementCounts.notifications += result.notified;
+      announcementCounts.telegramSent += result.sent;
+      announcementCounts.telegramFailed += result.failed;
+      if (result.failed > 0) announcementsFailed = true;
+    } catch (announcementError) {
+      announcementsFailed = true;
+      console.error("New exam announcement failed:", announcementError);
+    }
+  }
+
   return NextResponse.json(
     {
       imported: data?.length ?? 0,
@@ -458,6 +515,10 @@ export async function POST(request: Request) {
       createdCourses,
       createdExams,
       targetSlug: targetSlugOverride || (uniqueSlugs.length === 1 ? uniqueSlugs[0] : null),
+      announcements: announcementCounts,
+      ...(announcementsFailed
+        ? { warning: "Import succeeded, but one or more announcements could not be saved. Check the notifications migration and logs." }
+        : {}),
     },
     { headers: { "Cache-Control": "no-store" } },
   );

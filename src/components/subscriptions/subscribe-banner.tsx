@@ -22,14 +22,23 @@ export function SubscribeBanner({
 
   useEffect(() => {
     let active = true;
-    void fetch("/api/subscriptions", { cache: "no-store" })
-      .then((res) => (res.ok ? (res.json() as Promise<UserAccessStatus>) : null))
-      .then((body) => {
-        if (active && body) setAccess(body);
-      })
-      .catch(() => undefined);
+    const refresh = () => {
+      void fetch("/api/subscriptions", { cache: "no-store" })
+        .then((res) => (res.ok ? (res.json() as Promise<UserAccessStatus>) : null))
+        .then((body) => {
+          if (active && body) setAccess(body);
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    const intervalId = window.setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
 
