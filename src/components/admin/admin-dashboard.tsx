@@ -3,8 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AdminAnalyticsPanel } from "@/components/admin/admin-analytics-panel";
+import { AdminBackupPanel } from "@/components/admin/admin-backup-panel";
 import { AdminBroadcastPanel } from "@/components/admin/admin-broadcast-panel";
 import { AdminGrantAccessControl, AdminPaymentsPanel } from "@/components/admin/admin-payments-panel";
+import { AdminQuestionsPanel } from "@/components/admin/admin-questions-panel";
 import { MathContent } from "@/components/practice/math-content";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import {
@@ -16,7 +19,7 @@ import { getCourseCover } from "@/lib/course-images";
 import { getStreamLabel, inferStreamFromSlug, slugifyCourseName, STREAM_OPTIONS } from "@/lib/streams";
 import type { AcademicStream } from "@/lib/supabase/database.types";
 
-type AdminTab = "payments" | "students" | "courses" | "upload" | "broadcast";
+type AdminTab = "analytics" | "payments" | "students" | "courses" | "questions" | "upload" | "broadcast" | "backup";
 
 type AdminUser = {
   id: string;
@@ -628,6 +631,15 @@ export function AdminDashboard() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === "analytics"}
+          className={`admin-tab-btn${activeTab === "analytics" ? " active" : ""}`}
+          onClick={() => setActiveTab("analytics")}
+        >
+          <span>📊 Analytics</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === "payments"}
           className={`admin-tab-btn${activeTab === "payments" ? " active" : ""}`}
           onClick={() => setActiveTab("payments")}
@@ -656,6 +668,15 @@ export function AdminDashboard() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === "questions"}
+          className={`admin-tab-btn${activeTab === "questions" ? " active" : ""}`}
+          onClick={() => setActiveTab("questions")}
+        >
+          <span>✎ Questions</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === "upload"}
           className={`admin-tab-btn${activeTab === "upload" ? " active" : ""}`}
           onClick={() => setActiveTab("upload")}
@@ -671,7 +692,31 @@ export function AdminDashboard() {
         >
           <span>📢 Broadcast</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "backup"}
+          className={`admin-tab-btn${activeTab === "backup" ? " active" : ""}`}
+          onClick={() => setActiveTab("backup")}
+        >
+          <span>💾 Backup</span>
+        </button>
       </nav>
+
+      {/* TAB: Analytics */}
+      {activeTab === "analytics" ? <AdminAnalyticsPanel /> : null}
+
+      {/* TAB: Visual Question Editor */}
+      {activeTab === "questions" ? (
+        <AdminQuestionsPanel
+          subjects={data?.subjects ?? []}
+          exams={data?.exams ?? []}
+          onDataChanged={() => void loadDashboard()}
+        />
+      ) : null}
+
+      {/* TAB: Backup & Export */}
+      {activeTab === "backup" ? <AdminBackupPanel /> : null}
 
       {/* TAB 5: Broadcast Messaging */}
       {activeTab === "broadcast" ? <AdminBroadcastPanel /> : null}
@@ -1311,7 +1356,7 @@ function PageHeader() {
     <div className="page-intro admin-page-intro">
       <p className="eyebrow">EUEE EXAM</p>
       <h1>Admin dashboard</h1>
-      <p className="welcome-copy">Approve payments, edit or revoke student access, manage courses, and upload exams.</p>
+      <p className="welcome-copy">Track revenue, review payments, edit questions, manage courses, upload exams, and export backups.</p>
     </div>
   );
 }
