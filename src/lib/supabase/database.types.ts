@@ -63,6 +63,9 @@ export type Database = {
           starts_at: string | null;
           expires_at: string | null;
           resubmission_of?: string | null;
+          promo_code?: string | null;
+          discount_etb?: number;
+          group_bundle_code?: string | null;
           created_at: string;
           updated_at: string;
         },
@@ -84,8 +87,183 @@ export type Database = {
           starts_at?: string | null;
           expires_at?: string | null;
           resubmission_of?: string | null;
+          promo_code?: string | null;
+          discount_etb?: number;
+          group_bundle_code?: string | null;
           created_at?: string;
           updated_at?: string;
+        }
+      >;
+      promo_codes: Table<
+        {
+          id: string;
+          code: string;
+          kind: "discount_percent" | "discount_fixed" | "free_trial";
+          discount_value: number;
+          trial_days: number;
+          stream: AcademicStream;
+          max_uses: number | null;
+          used_count: number;
+          expires_at: string | null;
+          is_active: boolean;
+          note: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        },
+        {
+          id?: string;
+          code: string;
+          kind: "discount_percent" | "discount_fixed" | "free_trial";
+          discount_value?: number;
+          trial_days?: number;
+          stream?: AcademicStream;
+          max_uses?: number | null;
+          used_count?: number;
+          expires_at?: string | null;
+          is_active?: boolean;
+          note?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        }
+      >;
+      promo_redemptions: Table<
+        {
+          id: string;
+          promo_code_id: string;
+          user_id: string;
+          subscription_request_id: string | null;
+          discount_etb: number;
+          trial_days_granted: number;
+          created_at: string;
+        },
+        {
+          id?: string;
+          promo_code_id: string;
+          user_id: string;
+          subscription_request_id?: string | null;
+          discount_etb?: number;
+          trial_days_granted?: number;
+          created_at?: string;
+        }
+      >;
+      group_bundles: Table<
+        {
+          id: string;
+          code: string;
+          creator_user_id: string;
+          stream: "natural-science" | "social-science";
+          plan_code: "monthly" | "quarterly" | "yearly";
+          target_size: number;
+          discount_percent: number;
+          status: "open" | "full" | "expired";
+          expires_at: string;
+          created_at: string;
+        },
+        {
+          id?: string;
+          code: string;
+          creator_user_id: string;
+          stream: "natural-science" | "social-science";
+          plan_code: "monthly" | "quarterly" | "yearly";
+          target_size: number;
+          discount_percent: number;
+          status?: "open" | "full" | "expired";
+          expires_at?: string;
+          created_at?: string;
+        }
+      >;
+      group_bundle_members: Table<
+        {
+          id: string;
+          bundle_id: string;
+          user_id: string;
+          subscription_request_id: string | null;
+          joined_at: string;
+        },
+        {
+          id?: string;
+          bundle_id: string;
+          user_id: string;
+          subscription_request_id?: string | null;
+          joined_at?: string;
+        }
+      >;
+      mock_exam_events: Table<
+        {
+          id: string;
+          title: string;
+          description: string | null;
+          stream: AcademicStream;
+          subject_id: string;
+          exam_id: string;
+          starts_at: string;
+          ends_at: string;
+          duration_minutes: number;
+          is_published: boolean;
+          notified_at: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        },
+        {
+          id?: string;
+          title: string;
+          description?: string | null;
+          stream?: AcademicStream;
+          subject_id: string;
+          exam_id: string;
+          starts_at: string;
+          ends_at: string;
+          duration_minutes?: number;
+          is_published?: boolean;
+          notified_at?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        }
+      >;
+      mock_exam_submissions: Table<
+        {
+          id: string;
+          event_id: string;
+          user_id: string;
+          answers_json: Json;
+          score: number;
+          total_questions: number;
+          accuracy_pct: number;
+          duration_seconds: number;
+          submitted_at: string;
+        },
+        {
+          id?: string;
+          event_id: string;
+          user_id: string;
+          answers_json?: Json;
+          score?: number;
+          total_questions?: number;
+          accuracy_pct?: number;
+          duration_seconds?: number;
+          submitted_at?: string;
+        }
+      >;
+      daily_quiz_posts: Table<
+        {
+          id: string;
+          question_id: string;
+          channel_username: string;
+          telegram_message_id: number | null;
+          poll_id: string | null;
+          posted_at: string;
+        },
+        {
+          id?: string;
+          question_id: string;
+          channel_username: string;
+          telegram_message_id?: number | null;
+          poll_id?: string | null;
+          posted_at?: string;
         }
       >;
       referral_earnings: Table<

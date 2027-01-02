@@ -32,7 +32,7 @@ try {
   await callTelegram("setWebhook", {
     url: `${appUrl}/api/telegram/webhook`,
     secret_token: secret,
-    allowed_updates: ["message", "callback_query"],
+    allowed_updates: ["message", "callback_query", "inline_query"],
   });
   await callTelegram("setChatMenuButton", {
     menu_button: {

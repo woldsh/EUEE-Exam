@@ -19,10 +19,14 @@ export function SubscribeClient({
   courseSlug,
   courseName,
   streamParam,
+  initialGroupCode = null,
+  initialPromoCode = null,
 }: {
   courseSlug: string | null;
   courseName: string | null;
   streamParam: string | null;
+  initialGroupCode?: string | null;
+  initialPromoCode?: string | null;
 }) {
   const { t } = useLanguage();
   const [plans, setPlans] = useState<readonly SubscriptionPlan[]>(SUBSCRIPTION_PLANS);
@@ -39,6 +43,31 @@ export function SubscribeClient({
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+
+  // Promo / coupon state
+  const [promoInput, setPromoInput] = useState(initialPromoCode ?? "");
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    kind: "discount_percent" | "discount_fixed" | "free_trial";
+    discountValue: number;
+    trialDays: number;
+  } | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
+  const [promoMsg, setPromoMsg] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+
+  // Group / class bundle state (3-5 friends)
+  const [groupSize, setGroupSize] = useState(3);
+  const [activeGroup, setActiveGroup] = useState<{
+    code: string;
+    stream: StreamSlug;
+    plan_code: string;
+    target_size: number;
+    discount_percent: number;
+    membersCount: number;
+  } | null>(null);
+  const [groupBusy, setGroupBusy] = useState(false);
+  const [groupJoinInput, setGroupJoinInput] = useState(initialGroupCode ?? "");
+  const [groupMsg, setGroupMsg] = useState<{ type: "ok" | "error"; text: string } | null>(null);
 
   const backHref = courseSlug
     ? `/subjects/${courseSlug}${streamParam ? `?stream=${encodeURIComponent(streamParam)}` : ""}`
@@ -69,10 +98,25 @@ export function SubscribeClient({
         if (active && body) setAccess(body);
       })
       .catch(() => undefined);
+    if (initialGroupCode) {
+      void fetch(`/api/group-bundles?code=${encodeURIComponent(initialGroupCode)}`, { cache: "no-store" })
+        .then((res) => (res.ok ? (res.json() as Promise<{ bundle?: typeof activeGroup }>) : null))
+        .then((body) => {
+          if (active && body?.bundle) {
+            setActiveGroup(body.bundle);
+            setSelectedStream(body.bundle.stream);
+            setGroupMsg({
+              type: "ok",
+              text: `Joined group preview ${body.bundle.code} (${body.bundle.discount_percent}% off · ${body.bundle.membersCount}/${body.bundle.target_size} friends).`,
+            });
+          }
+        })
+        .catch(() => undefined);
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialGroupCode]);
 
   useEffect(() => {
     const refresh = () => void refreshAccess();
@@ -124,6 +168,128 @@ export function SubscribeClient({
     }
   }
 
+  async function handleValidatePromo(redeemTrial = false) {
+    const code = promoInput.trim().toUpperCase();
+    if (!code) return;
+    setPromoBusy(true);
+    setPromoMsg(null);
+    try {
+      const res = await fetch("/api/promo-codes/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          stream: selectedStream,
+          planCode: selectedPlan?.code,
+          redeemTrial,
+        }),
+      });
+      const body = (await res.json()) as {
+        activated?: boolean;
+        message?: string;
+        code?: string;
+        kind?: "discount_percent" | "discount_fixed" | "free_trial";
+        discountValue?: number;
+        trialDays?: number;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(body.error ?? "Invalid promo code.");
+      if (body.activated) {
+        setPromoMsg({ type: "ok", text: body.message ?? "Free trial activated!" });
+        setAppliedPromo(null);
+        setPromoInput("");
+        await refreshAccess();
+      } else if (body.code && body.kind) {
+        setAppliedPromo({
+          code: body.code,
+          kind: body.kind,
+          discountValue: body.discountValue ?? 0,
+          trialDays: body.trialDays ?? 0,
+        });
+        setActiveGroup(null);
+        setPromoMsg({
+          type: "ok",
+          text:
+            body.kind === "free_trial"
+              ? `Code ${body.code} grants ${body.trialDays} free days! Tap "Activate Free Trial".`
+              : body.kind === "discount_percent"
+                ? `Applied ${body.code}: ${body.discountValue}% off!`
+                : `Applied ${body.code}: ETB ${body.discountValue} off!`,
+        });
+      }
+    } catch (err) {
+      setPromoMsg({ type: "error", text: err instanceof Error ? err.message : "Could not check code." });
+    } finally {
+      setPromoBusy(false);
+    }
+  }
+
+  async function handleCreateGroup(planCode: string) {
+    setGroupBusy(true);
+    setGroupMsg(null);
+    try {
+      const res = await fetch("/api/group-bundles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create", stream: selectedStream, planCode, targetSize: groupSize }),
+      });
+      const body = (await res.json()) as { bundle?: NonNullable<typeof activeGroup>; error?: string };
+      if (!res.ok || !body.bundle) throw new Error(body.error ?? "Could not create group bundle.");
+      setActiveGroup(body.bundle);
+      setAppliedPromo(null);
+      setGroupMsg({
+        type: "ok",
+        text: `Group ${body.bundle.code} created! Share link for ${body.bundle.discount_percent}% off each.`,
+      });
+    } catch (err) {
+      setGroupMsg({ type: "error", text: err instanceof Error ? err.message : "Could not create group." });
+    } finally {
+      setGroupBusy(false);
+    }
+  }
+
+  async function handleJoinGroup() {
+    const code = groupJoinInput.trim().toUpperCase();
+    if (!code) return;
+    setGroupBusy(true);
+    setGroupMsg(null);
+    try {
+      const res = await fetch("/api/group-bundles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "join", code }),
+      });
+      const body = (await res.json()) as { bundle?: NonNullable<typeof activeGroup>; error?: string };
+      if (!res.ok || !body.bundle) throw new Error(body.error ?? "Could not join group.");
+      setActiveGroup(body.bundle);
+      setSelectedStream(body.bundle.stream);
+      setAppliedPromo(null);
+      setGroupMsg({
+        type: "ok",
+        text: `Joined group ${body.bundle.code} (${body.bundle.discount_percent}% off · ${body.bundle.membersCount}/${body.bundle.target_size} friends).`,
+      });
+    } catch (err) {
+      setGroupMsg({ type: "error", text: err instanceof Error ? err.message : "Could not join group." });
+    } finally {
+      setGroupBusy(false);
+    }
+  }
+
+  function computePayable(plan: SubscriptionPlan) {
+    if (activeGroup && activeGroup.plan_code === plan.code && activeGroup.stream === selectedStream) {
+      const off = Math.min(plan.amountEtb - 1, Math.round((plan.amountEtb * activeGroup.discount_percent) / 100));
+      return { finalEtb: Math.max(1, plan.amountEtb - off), discountEtb: off, label: `Group ${activeGroup.code} (-${activeGroup.discount_percent}%)` };
+    }
+    if (appliedPromo && appliedPromo.kind !== "free_trial") {
+      const off =
+        appliedPromo.kind === "discount_percent"
+          ? Math.min(plan.amountEtb - 1, Math.round((plan.amountEtb * appliedPromo.discountValue) / 100))
+          : Math.min(plan.amountEtb - 1, appliedPromo.discountValue);
+      return { finalEtb: Math.max(1, plan.amountEtb - off), discountEtb: off, label: `Promo ${appliedPromo.code} (-ETB ${off})` };
+    }
+    return { finalEtb: plan.amountEtb, discountEtb: 0, label: null };
+  }
+
   async function handleSubmitPayment(event: React.FormEvent) {
     event.preventDefault();
     if (!selectedPlan) return;
@@ -146,6 +312,10 @@ export function SubscribeClient({
       formData.append("paymentMethod", paymentMethod);
       if (ref) formData.append("transactionReference", ref);
       if (resubmissionId) formData.append("resubmissionOf", resubmissionId);
+      if (appliedPromo && appliedPromo.kind !== "free_trial") formData.append("promoCode", appliedPromo.code);
+      if (activeGroup && activeGroup.plan_code === selectedPlan.code && activeGroup.stream === selectedStream) {
+        formData.append("groupBundleCode", activeGroup.code);
+      }
       if (courseSlug) formData.append("subjectSlug", courseSlug);
       if (receiptFile) formData.append("receipt", receiptFile);
 
@@ -352,8 +522,17 @@ export function SubscribeClient({
                   <span className="sub-chip is-blue">{getStreamLabel(selectedStream)}</span>
                 </div>
                 <div className="sub-plan-price">
-                  <strong>ETB {plan.amountEtb}</strong>
-                  <span>{plan.billingLabel}</span>
+                  {computePayable(plan).discountEtb > 0 ? (
+                    <>
+                      <strong>ETB {computePayable(plan).finalEtb}</strong>
+                      <span style={{ textDecoration: "line-through", opacity: 0.65 }}>ETB {plan.amountEtb}</span>
+                    </>
+                  ) : (
+                    <>
+                      <strong>ETB {plan.amountEtb}</strong>
+                      <span>{plan.billingLabel}</span>
+                    </>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -370,6 +549,110 @@ export function SubscribeClient({
             ))}
           </div>
 
+          {/* Promo / Trial Code Box */}
+          <section className="sub-addon-card">
+            <h4>🎟 Have a promo or free-trial code?</h4>
+            <div className="sub-addon-row">
+              <input
+                type="text"
+                placeholder="e.g. EUEE50 or TRIAL7"
+                value={promoInput}
+                onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+              />
+              <button
+                type="button"
+                className="sub-copy-btn"
+                disabled={promoBusy || !promoInput.trim()}
+                onClick={() => void handleValidatePromo(false)}
+              >
+                {promoBusy ? "…" : "Apply"}
+              </button>
+            </div>
+            {appliedPromo?.kind === "free_trial" ? (
+              <button
+                type="button"
+                className="sub-choose-btn"
+                disabled={promoBusy}
+                onClick={() => void handleValidatePromo(true)}
+              >
+                🎉 Activate {appliedPromo.trialDays}-Day Free Trial Now →
+              </button>
+            ) : null}
+            {promoMsg ? (
+              <small className={`sub-addon-msg ${promoMsg.type === "error" ? "is-err" : "is-ok"}`}>{promoMsg.text}</small>
+            ) : null}
+          </section>
+
+          {/* Group / Class Bundle Box */}
+          <section className="sub-addon-card">
+            <h4>👥 Class / Friends Group Discount (up to 25% off)</h4>
+            <small className="sub-addon-sub">Subscribe with 3–5 friends: 3 friends = 15% off · 4 = 20% off · 5 = 25% off.</small>
+            {activeGroup ? (
+              <div className="sub-group-active">
+                <div>
+                  <strong>Group {activeGroup.code}</strong>
+                  <small>
+                    {activeGroup.discount_percent}% off · {activeGroup.membersCount}/{activeGroup.target_size} friends · {getStreamLabel(activeGroup.stream)}
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  className="sub-copy-btn"
+                  onClick={() =>
+                    void copyText(
+                      `${window.location.origin}/subscribe?group=${encodeURIComponent(activeGroup.code)}&stream=${encodeURIComponent(activeGroup.stream)}`,
+                      "groupLink",
+                    )
+                  }
+                >
+                  {copiedField === "groupLink" ? "Copied ✓" : "Copy link"}
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="sub-group-sizes">
+                  {([3, 4, 5] as const).map((sz) => (
+                    <button
+                      type="button"
+                      key={sz}
+                      className={`admin-mode-pill${groupSize === sz ? " active" : ""}`}
+                      onClick={() => setGroupSize(sz)}
+                    >
+                      {sz} friends (-{sz === 3 ? 15 : sz === 4 ? 20 : 25}%)
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="admin-action admin-action-approve"
+                  disabled={groupBusy}
+                  onClick={() => void handleCreateGroup(plans[0]?.code ?? "monthly")}
+                >
+                  {groupBusy ? "Creating…" : "Create shareable group link"}
+                </button>
+                <div className="sub-addon-row">
+                  <input
+                    type="text"
+                    placeholder="Or enter friend's code (GRP-…)"
+                    value={groupJoinInput}
+                    onChange={(e) => setGroupJoinInput(e.target.value.toUpperCase())}
+                  />
+                  <button
+                    type="button"
+                    className="sub-copy-btn"
+                    disabled={groupBusy || !groupJoinInput.trim()}
+                    onClick={() => void handleJoinGroup()}
+                  >
+                    Join
+                  </button>
+                </div>
+              </>
+            )}
+            {groupMsg ? (
+              <small className={`sub-addon-msg ${groupMsg.type === "error" ? "is-err" : "is-ok"}`}>{groupMsg.text}</small>
+            ) : null}
+          </section>
+
           <p className="sub-footnote">
             {t("Payments are verified before access is activated. Keep your transaction reference until your subscription is approved.")}
           </p>
@@ -383,9 +666,10 @@ export function SubscribeClient({
 
           <div className="sub-pay-amount-box">
             <span>{t("Payment amount")}</span>
-            <strong>ETB {selectedPlan.amountEtb}</strong>
+            <strong>ETB {computePayable(selectedPlan).finalEtb}</strong>
             <small>
               {getStreamLabel(selectedStream)} · {selectedPlan.name} · {selectedPlan.durationLabel}
+              {computePayable(selectedPlan).label ? ` · ${computePayable(selectedPlan).label}` : ""}
             </small>
           </div>
 

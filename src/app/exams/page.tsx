@@ -38,7 +38,17 @@ async function ExamsContent() {
 }
 
 function PageIntro({ locale }: { locale: AppLocale }) {
-  return <div className="page-intro"><p className="eyebrow">{translate(locale, "PAST PAPERS")}</p><h1>{translate(locale, "Exams")}</h1><p className="welcome-copy">{translate(locale, "Browse available entrance exam papers by year.")}</p><Link className="text-link" href="/subjects">{translate(locale, "Explore by subject")} <span aria-hidden="true">↗</span></Link></div>;
+  return (
+    <div className="page-intro">
+      <p className="eyebrow">{translate(locale, "PAST PAPERS")}</p>
+      <h1>{translate(locale, "Exams")}</h1>
+      <p className="welcome-copy">{translate(locale, "Browse available entrance exam papers by year.")}</p>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
+        <Link className="text-link" href="/subjects">{translate(locale, "Explore by subject")} <span aria-hidden="true">↗</span></Link>
+        <Link className="text-link" href="/mock-exams">🏆 Live Mock Exams <span aria-hidden="true">↗</span></Link>
+      </div>
+    </div>
+  );
 }
 
 function monthName(month: number, locale: AppLocale) {

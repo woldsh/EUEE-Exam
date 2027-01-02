@@ -7,6 +7,7 @@ import { AdminAnalyticsPanel } from "@/components/admin/admin-analytics-panel";
 import { AdminBackupPanel } from "@/components/admin/admin-backup-panel";
 import { AdminBroadcastPanel } from "@/components/admin/admin-broadcast-panel";
 import { AdminGrantAccessControl, AdminPaymentsPanel } from "@/components/admin/admin-payments-panel";
+import { AdminGrowthPanel } from "@/components/admin/admin-growth-panel";
 import { AdminQuestionsPanel } from "@/components/admin/admin-questions-panel";
 import { MathContent } from "@/components/practice/math-content";
 import { ErrorState, LoadingState } from "@/components/ui/states";
@@ -19,7 +20,7 @@ import { getCourseCover } from "@/lib/course-images";
 import { getStreamLabel, inferStreamFromSlug, slugifyCourseName, STREAM_OPTIONS } from "@/lib/streams";
 import type { AcademicStream } from "@/lib/supabase/database.types";
 
-type AdminTab = "analytics" | "payments" | "students" | "courses" | "questions" | "upload" | "broadcast" | "backup";
+type AdminTab = "analytics" | "payments" | "students" | "courses" | "questions" | "upload" | "broadcast" | "growth" | "backup";
 
 type AdminUser = {
   id: string;
@@ -695,6 +696,15 @@ export function AdminDashboard() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === "growth"}
+          className={`admin-tab-btn${activeTab === "growth" ? " active" : ""}`}
+          onClick={() => setActiveTab("growth")}
+        >
+          <span>🚀 Growth</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === "backup"}
           className={`admin-tab-btn${activeTab === "backup" ? " active" : ""}`}
           onClick={() => setActiveTab("backup")}
@@ -702,6 +712,11 @@ export function AdminDashboard() {
           <span>💾 Backup</span>
         </button>
       </nav>
+
+      {/* TAB: Growth (Promo Codes, Mock Exams, Daily Quiz) */}
+      {activeTab === "growth" ? (
+        <AdminGrowthPanel subjects={data?.subjects ?? []} exams={data?.exams ?? []} />
+      ) : null}
 
       {/* TAB: Analytics */}
       {activeTab === "analytics" ? <AdminAnalyticsPanel /> : null}

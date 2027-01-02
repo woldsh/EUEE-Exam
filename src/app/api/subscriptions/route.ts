@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/require-user";
+import { computeDiscountedAmount, normalizePromoCode } from "@/lib/growth";
 import { getLivePlanByCode } from "@/lib/plans-server";
 import { inferStreamFromSlug, isAcademicStream } from "@/lib/streams";
 import type { AcademicStream } from "@/lib/supabase/database.types";
@@ -35,6 +36,8 @@ export async function POST(request: Request) {
   let subjectSlugRaw = "";
   let subjectIdRaw = "";
   let resubmissionIdRaw = "";
+  let promoCodeRaw = "";
+  let groupBundleCodeRaw = "";
   let receiptFile: File | null = null;
 
   const contentType = request.headers.get("content-type") ?? "";
@@ -56,6 +59,10 @@ export async function POST(request: Request) {
     subjectIdRaw = typeof idVal === "string" ? idVal.trim() : "";
     const resubmissionVal = formData.get("resubmissionOf");
     resubmissionIdRaw = typeof resubmissionVal === "string" ? resubmissionVal.trim() : "";
+    const promoVal = formData.get("promoCode");
+    promoCodeRaw = typeof promoVal === "string" ? normalizePromoCode(promoVal) : "";
+    const bundleVal = formData.get("groupBundleCode");
+    groupBundleCodeRaw = typeof bundleVal === "string" ? bundleVal.trim().toUpperCase() : "";
 
     const maybeFile = formData.get("receipt");
     if (maybeFile instanceof File && maybeFile.size > 0) {
@@ -88,6 +95,8 @@ export async function POST(request: Request) {
     subjectSlugRaw = typeof body.subjectSlug === "string" ? body.subjectSlug.trim().toLowerCase() : "";
     subjectIdRaw = typeof body.subjectId === "string" ? body.subjectId.trim() : "";
     resubmissionIdRaw = typeof body.resubmissionOf === "string" ? body.resubmissionOf.trim() : "";
+    promoCodeRaw = typeof body.promoCode === "string" ? normalizePromoCode(body.promoCode) : "";
+    groupBundleCodeRaw = typeof body.groupBundleCode === "string" ? body.groupBundleCode.trim().toUpperCase() : "";
   }
 
   const { admin, userId } = check.context;
@@ -198,6 +207,40 @@ export async function POST(request: Request) {
   } | null = null;
   let migrationMissing = false;
 
+  // Server-side promo code or group bundle discount calculation
+  let finalAmountEtb = plan.amountEtb;
+  let discountEtb = 0;
+  let appliedPromo: { id: string; code: string; used_count: number } | null = null;
+  let appliedBundle: { id: string; code: string; target_size: number; discount_percent: number } | null = null;
+
+  if (groupBundleCodeRaw) {
+    const bundleRes = await admin.from("group_bundles").select("*").eq("code", groupBundleCodeRaw).maybeSingle();
+    if (bundleRes.data && Date.parse(bundleRes.data.expires_at) > Date.now() && bundleRes.data.plan_code === plan.code && bundleRes.data.stream === selectedStream) {
+      appliedBundle = bundleRes.data;
+      discountEtb = Math.min(plan.amountEtb - 1, Math.round((plan.amountEtb * bundleRes.data.discount_percent) / 100));
+      finalAmountEtb = Math.max(1, plan.amountEtb - discountEtb);
+    }
+  } else if (promoCodeRaw) {
+    const promoRes = await admin.from("promo_codes").select("*").eq("code", promoCodeRaw).maybeSingle();
+    const p = promoRes.data;
+    if (
+      p &&
+      p.is_active &&
+      p.kind !== "free_trial" &&
+      (!p.expires_at || Date.parse(p.expires_at) > Date.now()) &&
+      (p.max_uses === null || p.used_count < p.max_uses) &&
+      (p.stream === "both" || p.stream === selectedStream)
+    ) {
+      const alreadyUsed = await admin.from("promo_redemptions").select("id").eq("promo_code_id", p.id).eq("user_id", userId).maybeSingle();
+      if (!alreadyUsed.data) {
+        const calc = computeDiscountedAmount(plan.amountEtb, p.kind, p.discount_value);
+        finalAmountEtb = calc.finalEtb;
+        discountEtb = calc.discountEtb;
+        appliedPromo = { id: p.id, code: p.code, used_count: p.used_count };
+      }
+    }
+  }
+
   const { data, error } = await admin
     .from("subscription_requests")
     .insert({
@@ -206,11 +249,14 @@ export async function POST(request: Request) {
       stream: selectedStream,
       plan_code: plan.code,
       plan_name: plan.name,
-      amount_etb: plan.amountEtb,
+      amount_etb: finalAmountEtb,
       duration_days: plan.durationDays,
       payment_method: paymentMethodRaw,
       transaction_reference: finalReference,
       resubmission_of: rejectedRequest?.id ?? null,
+      promo_code: appliedPromo?.code ?? null,
+      discount_etb: discountEtb,
+      group_bundle_code: appliedBundle?.code ?? null,
       status: "pending",
     })
     .select("id, stream, plan_code, plan_name, amount_etb, duration_days, payment_method, transaction_reference, status, created_at")
@@ -230,7 +276,45 @@ export async function POST(request: Request) {
     }
   } else {
     savedRow = data;
+    if (appliedPromo) {
+      await Promise.all([
+        admin.from("promo_redemptions").insert({
+          promo_code_id: appliedPromo.id,
+          user_id: userId,
+          subscription_request_id: data.id,
+          discount_etb: discountEtb,
+          trial_days_granted: 0,
+        }),
+        admin.from("promo_codes").update({ used_count: appliedPromo.used_count + 1 }).eq("id", appliedPromo.id),
+      ]);
+    }
+    if (appliedBundle) {
+      const existingMember = await admin
+        .from("group_bundle_members")
+        .select("id")
+        .eq("bundle_id", appliedBundle.id)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (existingMember.data) {
+        await admin
+          .from("group_bundle_members")
+          .update({ subscription_request_id: data.id })
+          .eq("id", existingMember.data.id);
+      } else {
+        await admin.from("group_bundle_members").insert({
+          bundle_id: appliedBundle.id,
+          user_id: userId,
+          subscription_request_id: data.id,
+        });
+      }
+    }
   }
+
+  const labelSuffix = appliedBundle
+    ? ` (Group ${appliedBundle.code}, -${appliedBundle.discount_percent}%)`
+    : appliedPromo
+      ? ` (Promo ${appliedPromo.code}, -ETB ${discountEtb})`
+      : "";
 
   // Always forward the receipt screenshot & details straight to the admin Telegram bot chat.
   const notifyResult = await notifyAdminsOfPaymentRequest({
@@ -240,8 +324,8 @@ export async function POST(request: Request) {
     studentTelegramId: studentProfile?.telegram_id ?? "unknown",
     courseName,
     stream: selectedStream,
-    planName: plan.name,
-    amountEtb: plan.amountEtb,
+    planName: `${plan.name}${labelSuffix}`,
+    amountEtb: finalAmountEtb,
     paymentMethod: paymentMethodRaw,
     transactionReference: finalReference,
     receiptFile,

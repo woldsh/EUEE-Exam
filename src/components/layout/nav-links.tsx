@@ -13,6 +13,7 @@ const desktopLinks = [
     match: (path: string) => path.startsWith("/subjects") || path.startsWith("/streams"),
   },
   { label: "Exams", href: "/exams", match: (path: string) => path === "/exams" },
+  { label: "Live Mock", href: "/mock-exams", match: (path: string) => path.startsWith("/mock-exams") },
   { label: "Practice", href: "/practice", match: (path: string) => path === "/practice" },
   { label: "Profile", href: "/profile", match: (path: string) => path.startsWith("/profile") },
 ];

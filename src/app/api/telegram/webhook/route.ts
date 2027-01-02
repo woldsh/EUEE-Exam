@@ -18,6 +18,12 @@ type TelegramCallbackQuery = {
   message?: TelegramMessage;
 };
 
+type TelegramInlineQuery = {
+  id?: string;
+  query?: string;
+  from?: { id?: number };
+};
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function validWebhookSecret(received: string | null, expected: string | undefined) {
@@ -51,6 +57,7 @@ export async function POST(request: Request) {
 
   let message: TelegramMessage | undefined;
   let callbackQuery: TelegramCallbackQuery | undefined;
+  let inlineQuery: TelegramInlineQuery | undefined;
 
   try {
     const update: unknown = await request.json();
@@ -62,9 +69,69 @@ export async function POST(request: Request) {
       if (record.callback_query && typeof record.callback_query === "object") {
         callbackQuery = record.callback_query as TelegramCallbackQuery;
       }
+      if (record.inline_query && typeof record.inline_query === "object") {
+        inlineQuery = record.inline_query as TelegramInlineQuery;
+      }
     }
   } catch {
     return NextResponse.json({ error: "Invalid update." }, { status: 400 });
+  }
+
+  // Handle Inline Bot Quiz Mode (@EUEE_ExamBot <keyword>)
+  if (inlineQuery?.id) {
+    try {
+      const admin = createSupabaseAdminClient();
+      const q = (inlineQuery.query ?? "").trim().replace(/[,()%*]/g, " ").slice(0, 60);
+      let queryBuilder = admin
+        .from("questions")
+        .select("id, question_text, option_a, option_b, option_c, option_d, correct_answer, explanation, source")
+        .order("created_at", { ascending: false })
+        .limit(6);
+      if (q) {
+        const pattern = `%${q}%`;
+        queryBuilder = queryBuilder.or(`question_text.ilike.${pattern},source.ilike.${pattern}`);
+      }
+      const res = await queryBuilder;
+      const rows = res.data ?? [];
+      const escapeHtml = (s: string) =>
+        s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const results = rows.map((row) => {
+        const text = [
+          `🎓 <b>EUEE Practice Question</b>${row.source ? ` (${escapeHtml(row.source)})` : ""}`,
+          "",
+          escapeHtml(row.question_text.slice(0, 600)),
+          "",
+          `<b>A.</b> ${escapeHtml(row.option_a.slice(0, 200))}`,
+          `<b>B.</b> ${escapeHtml(row.option_b.slice(0, 200))}`,
+          `<b>C.</b> ${escapeHtml(row.option_c.slice(0, 200))}`,
+          `<b>D.</b> ${escapeHtml(row.option_d.slice(0, 200))}`,
+          "",
+          `Tap to reveal answer: <tg-spoiler><b>${row.correct_answer}</b>${row.explanation ? ` — ${escapeHtml(row.explanation.slice(0, 220))}` : ""}</tg-spoiler>`,
+        ].join("\n");
+        return {
+          type: "article",
+          id: row.id,
+          title: row.question_text.slice(0, 64),
+          description: row.source ? `${row.source} · Tap to share quiz` : "Tap to share this EUEE quiz question",
+          input_message_content: {
+            message_text: text,
+            parse_mode: "HTML",
+          },
+          reply_markup: {
+            inline_keyboard: [[{ text: "🚀 Practice full exam", url: `${appUrl}/subjects` }]],
+          },
+        };
+      });
+
+      await telegramCall(botToken, "answerInlineQuery", {
+        inline_query_id: inlineQuery.id,
+        results,
+        cache_time: 10,
+      });
+    } catch {
+      // ignore transient inline query error
+    }
+    return NextResponse.json({ ok: true });
   }
 
   // Handle inline Approve / Reject buttons sent with payment receipt screenshots.

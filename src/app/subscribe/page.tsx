@@ -5,7 +5,7 @@ import { isStreamSlug } from "@/lib/streams";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 type Props = {
-  searchParams: Promise<{ course?: string; stream?: string }>;
+  searchParams: Promise<{ course?: string; stream?: string; group?: string; promo?: string }>;
 };
 
 export default function SubscribePage({ searchParams }: Props) {
@@ -17,9 +17,11 @@ export default function SubscribePage({ searchParams }: Props) {
 }
 
 async function SubscribeContent({ searchParams }: Props) {
-  const { course: courseSlugRaw, stream: streamParam } = await searchParams;
+  const { course: courseSlugRaw, stream: streamParam, group: groupParam, promo: promoParam } = await searchParams;
   const courseSlug = courseSlugRaw?.trim().toLowerCase() || null;
   const validStream = streamParam && isStreamSlug(streamParam) ? streamParam : null;
+  const groupCode = groupParam?.trim().toUpperCase() || null;
+  const promoCode = promoParam?.trim().toUpperCase() || null;
 
   let courseName: string | null = null;
   if (courseSlug) {
@@ -42,6 +44,8 @@ async function SubscribeContent({ searchParams }: Props) {
         courseSlug={courseSlug}
         courseName={courseName}
         streamParam={validStream}
+        initialGroupCode={groupCode}
+        initialPromoCode={promoCode}
       />
     </div>
   );
