@@ -45,6 +45,17 @@ export function SubscribeClient({
   const [notice, setNotice] = useState<{ type: "ok" | "error"; text: string } | null>(null);
 
   // Promo / coupon state
+  const [availablePromos, setAvailablePromos] = useState<
+    {
+      code: string;
+      kind: "discount_percent" | "discount_fixed" | "free_trial";
+      discountValue: number;
+      trialDays: number;
+      stream: "natural-science" | "social-science" | "both";
+      note: string | null;
+      remainingUses: number | null;
+    }[]
+  >([]);
   const [promoInput, setPromoInput] = useState(initialPromoCode ?? "");
   const [appliedPromo, setAppliedPromo] = useState<{
     code: string;
@@ -96,6 +107,12 @@ export function SubscribeClient({
       .then((res) => (res.ok ? (res.json() as Promise<UserAccessStatus>) : null))
       .then((body) => {
         if (active && body) setAccess(body);
+      })
+      .catch(() => undefined);
+    void fetch("/api/promo-codes/active", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<{ promos?: typeof availablePromos }>) : null))
+      .then((body) => {
+        if (active && body?.promos) setAvailablePromos(body.promos);
       })
       .catch(() => undefined);
     if (initialGroupCode) {
@@ -168,9 +185,10 @@ export function SubscribeClient({
     }
   }
 
-  async function handleValidatePromo(redeemTrial = false) {
-    const code = promoInput.trim().toUpperCase();
+  async function handleValidatePromo(redeemTrial = false, codeOverride?: string) {
+    const code = (codeOverride ?? promoInput).trim().toUpperCase();
     if (!code) return;
+    if (codeOverride) setPromoInput(code);
     setPromoBusy(true);
     setPromoMsg(null);
     try {
@@ -496,6 +514,55 @@ export function SubscribeClient({
             })}
           </div>
 
+          {/* Active Promo Offer Banner (visible to students automatically!) */}
+          {(() => {
+            const matchingPromos = availablePromos.filter(
+              (p) => p.stream === "both" || p.stream === selectedStream,
+            );
+            if (matchingPromos.length === 0) return null;
+            return (
+              <div className="sub-promo-signals" aria-label="Active promo offers">
+                {matchingPromos.map((p) => {
+                  const isApplied = appliedPromo?.code === p.code;
+                  const offerLabel =
+                    p.kind === "free_trial"
+                      ? `${p.trialDays} DAYS FREE`
+                      : p.kind === "discount_percent"
+                        ? `${p.discountValue}% OFF`
+                        : `ETB ${p.discountValue} OFF`;
+                  return (
+                    <button
+                      type="button"
+                      key={p.code}
+                      className={`sub-promo-signal-card${isApplied ? " is-applied" : ""}`}
+                      disabled={promoBusy}
+                      onClick={() =>
+                        void handleValidatePromo(p.kind === "free_trial" && isApplied, p.code)
+                      }
+                    >
+                      <span className="sub-promo-signal-badge">{offerLabel}</span>
+                      <span className="sub-promo-signal-copy">
+                        <strong>
+                          {p.kind === "free_trial" ? "🎁 Free Trial" : "🔥 Special Offer"} · Code:{" "}
+                          <code>{p.code}</code>
+                        </strong>
+                        <small>
+                          {p.note ? `${p.note} · ` : ""}
+                          {p.remainingUses !== null ? `${p.remainingUses} left · ` : ""}
+                          {isApplied
+                            ? p.kind === "free_trial"
+                              ? "Tap again to activate now!"
+                              : "Applied to plans below ✓"
+                            : "Tap to apply"}
+                        </small>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
           <div className="sub-section-head">
             <div>
               <h3>{t("Available plans")}</h3>
@@ -509,7 +576,18 @@ export function SubscribeClient({
               <article className={`sub-plan-card${plan.badge === "Popular" ? " is-popular" : ""}`} key={plan.code}>
                 <div className="sub-plan-top">
                   <h4>{plan.name}</h4>
-                  {plan.badge ? <span className="sub-plan-badge">{plan.badge}</span> : null}
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    {computePayable(plan).discountEtb > 0 ? (
+                      <span className="sub-discount-badge">
+                        {activeGroup && activeGroup.plan_code === plan.code && activeGroup.stream === selectedStream
+                          ? `-${activeGroup.discount_percent}% OFF`
+                          : appliedPromo?.kind === "discount_percent"
+                            ? `-${appliedPromo.discountValue}% OFF`
+                            : `-ETB ${computePayable(plan).discountEtb}`}
+                      </span>
+                    ) : null}
+                    {plan.badge ? <span className="sub-plan-badge">{plan.badge}</span> : null}
+                  </div>
                 </div>
                 <div className="sub-plan-chips">
                   <span className="sub-chip">
@@ -666,7 +744,14 @@ export function SubscribeClient({
 
           <div className="sub-pay-amount-box">
             <span>{t("Payment amount")}</span>
-            <strong>ETB {computePayable(selectedPlan).finalEtb}</strong>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
+              <strong>ETB {computePayable(selectedPlan).finalEtb}</strong>
+              {computePayable(selectedPlan).discountEtb > 0 ? (
+                <span className="sub-discount-badge">
+                  Save ETB {computePayable(selectedPlan).discountEtb}
+                </span>
+              ) : null}
+            </div>
             <small>
               {getStreamLabel(selectedStream)} · {selectedPlan.name} · {selectedPlan.durationLabel}
               {computePayable(selectedPlan).label ? ` · ${computePayable(selectedPlan).label}` : ""}

@@ -20,6 +20,13 @@ export function SubscribeBanner({
   streamParam?: string | null;
 }) {
   const [access, setAccess] = useState<UserAccessStatus | null>(null);
+  const [promo, setPromo] = useState<{
+    code: string;
+    kind: "discount_percent" | "discount_fixed" | "free_trial";
+    discountValue: number;
+    trialDays: number;
+    stream: AcademicStream;
+  } | null>(null);
   const { t } = useLanguage();
 
   useEffect(() => {
@@ -33,6 +40,16 @@ export function SubscribeBanner({
         .catch(() => undefined);
     };
     refresh();
+    void fetch("/api/promo-codes/active", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<{ promos?: (typeof promo)[] }>) : null))
+      .then((body) => {
+        if (!active || !body?.promos?.length) return;
+        const match = body.promos.find(
+          (p) => p && (p.stream === "both" || courseStream === "both" || p.stream === courseStream),
+        );
+        if (match) setPromo(match);
+      })
+      .catch(() => undefined);
     const intervalId = window.setInterval(refresh, 60_000);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
@@ -42,7 +59,7 @@ export function SubscribeBanner({
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
+  }, [courseStream]);
 
   const targetStream =
     streamParam === "natural-science" || streamParam === "social-science"
@@ -118,7 +135,15 @@ export function SubscribeBanner({
           <strong>
             {targetStream ? `${t("Unlock")} ${t(getStreamLabel(targetStream))}!` : t("Unlock Full Access!")}
           </strong>
-          <small>{t("All exams & answers in one plan.")}</small>
+          <small>
+            {promo
+              ? promo.kind === "free_trial"
+                ? `🎁 ${promo.trialDays} days FREE with code ${promo.code}`
+                : promo.kind === "discount_percent"
+                  ? `🔥 ${promo.discountValue}% OFF with code ${promo.code}`
+                  : `🔥 ETB ${promo.discountValue} OFF with code ${promo.code}`
+              : t("All exams & answers in one plan.")}
+          </small>
         </div>
         <Link href={subscribeHref} className="sub-banner-btn">
           {t("Subscribe")} →
