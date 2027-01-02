@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { getCourseCover } from "@/lib/course-images";
 import type { StreamSlug } from "@/lib/streams";
 import { useLanguage } from "@/components/providers/language-provider";
+import { PromoOfferStrip } from "@/components/subscriptions/promo-offer-strip";
 
 type Course = {
   id: string;
@@ -47,6 +48,8 @@ export function SubjectCatalog({
           {subjects.length} {t(subjects.length === 1 ? "Course" : "Courses")}
         </span>
       </header>
+
+      <PromoOfferStrip stream={streamSlug} />
 
       <label className="ref-search-bar">
         <svg className="ref-search-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

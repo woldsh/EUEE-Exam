@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { courseBelongsToStream, STREAMS } from "@/lib/streams";
 import type { AcademicStream } from "@/lib/supabase/database.types";
 import { useLanguage } from "@/components/providers/language-provider";
+import { PromoOfferStrip } from "@/components/subscriptions/promo-offer-strip";
 
 export type StreamCourseItem = {
   id: string;
@@ -74,6 +75,8 @@ export function StreamCatalog({ courses }: { courses: StreamCourseItem[] }) {
           {STREAMS.length} {t("Streams")}
         </span>
       </header>
+
+      <PromoOfferStrip />
 
       <label className="ref-search-bar">
         <svg className="ref-search-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
