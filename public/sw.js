@@ -1,4 +1,4 @@
-const CACHE_NAME = "euee-exam-v1";
+const CACHE_NAME = "euee-exam-v2";
 const OFFLINE_URL = "/offline.html";
 const STATIC_ASSETS = ["/", OFFLINE_URL, "/icon.svg", "/icon-192.png", "/icon-512.png"];
 
