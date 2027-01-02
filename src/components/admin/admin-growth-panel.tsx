@@ -63,8 +63,11 @@ export function AdminGrowthPanel({
   const [trialDays, setTrialDays] = useState("7");
   const [promoStream, setPromoStream] = useState<AcademicStream>("both");
   const [maxUses, setMaxUses] = useState("");
+  const [promoDuration, setPromoDuration] = useState("24h");
+  const [promoCustomExpiry, setPromoCustomExpiry] = useState("");
   const [promoNote, setPromoNote] = useState("");
   const [savingPromo, setSavingPromo] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Mock exam form
   const [mockTitle, setMockTitle] = useState("");
@@ -121,11 +124,50 @@ export function AdminGrowthPanel({
     };
   }, []);
 
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  function computePromoExpiresAt(): string | null {
+    const now = Date.now();
+    if (promoDuration === "none") return null;
+    if (promoDuration === "custom") {
+      return promoCustomExpiry ? new Date(promoCustomExpiry).toISOString() : null;
+    }
+    const hoursMap: Record<string, number> = {
+      "1h": 1,
+      "6h": 6,
+      "12h": 12,
+      "24h": 24,
+      "3d": 72,
+      "7d": 168,
+      "30d": 720,
+    };
+    const hrs = hoursMap[promoDuration];
+    return hrs ? new Date(now + hrs * 60 * 60 * 1000).toISOString() : null;
+  }
+
+  function formatPromoTimeLeft(iso: string | null): string | null {
+    if (!iso) return null;
+    const diffMs = Date.parse(iso) - nowMs;
+    if (Number.isNaN(diffMs)) return null;
+    if (diffMs <= 0) return "Expired";
+    const totalMin = Math.floor(diffMs / 60000);
+    const days = Math.floor(totalMin / 1440);
+    const hours = Math.floor((totalMin % 1440) / 60);
+    const mins = totalMin % 60;
+    if (days > 0) return `Ends in ${days}d ${hours}h`;
+    if (hours > 0) return `Ends in ${hours}h ${mins}m`;
+    return `Ends in ${Math.max(1, mins)}m`;
+  }
+
   async function handleCreatePromo(e: React.FormEvent) {
     e.preventDefault();
     setSavingPromo(true);
     setNotice(null);
     try {
+      const expiresAt = computePromoExpiresAt();
       const res = await fetch("/api/admin/promo-codes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -136,6 +178,7 @@ export function AdminGrowthPanel({
           trialDays: Number.parseInt(trialDays, 10) || 0,
           stream: promoStream,
           maxUses: maxUses.trim() ? Number.parseInt(maxUses, 10) : null,
+          expiresAt,
           note: promoNote.trim() || null,
         }),
       });
@@ -144,7 +187,8 @@ export function AdminGrowthPanel({
       setCode("");
       setPromoNote("");
       setMaxUses("");
-      setNotice({ kind: "ok", text: "Promo code created!" });
+      setPromoCustomExpiry("");
+      setNotice({ kind: "ok", text: expiresAt ? `Promo code created! Active until ${new Date(expiresAt).toLocaleString()}.` : "Promo code created!" });
       await loadAll();
     } catch (err) {
       setNotice({ kind: "error", text: err instanceof Error ? err.message : "Could not create code." });
@@ -313,6 +357,31 @@ export function AdminGrowthPanel({
             <input type="number" min={1} placeholder="Unlimited" value={maxUses} onChange={(e) => setMaxUses(e.target.value)} />
           </label>
           <label className="admin-field">
+            <span>Expires after</span>
+            <select value={promoDuration} onChange={(e) => setPromoDuration(e.target.value)}>
+              <option value="24h">24 hours (1 day)</option>
+              <option value="1h">1 hour</option>
+              <option value="6h">6 hours</option>
+              <option value="12h">12 hours</option>
+              <option value="3d">3 days</option>
+              <option value="7d">7 days (1 week)</option>
+              <option value="30d">30 days (1 month)</option>
+              <option value="custom">Custom date &amp; time…</option>
+              <option value="none">No expiry</option>
+            </select>
+          </label>
+          {promoDuration === "custom" ? (
+            <label className="admin-field">
+              <span>Custom expiry date &amp; time</span>
+              <input
+                type="datetime-local"
+                required
+                value={promoCustomExpiry}
+                onChange={(e) => setPromoCustomExpiry(e.target.value)}
+              />
+            </label>
+          ) : null}
+          <label className="admin-field">
             <span>Campaign note (optional)</span>
             <input type="text" placeholder="School rep / Telegram" value={promoNote} onChange={(e) => setPromoNote(e.target.value)} />
           </label>
@@ -335,6 +404,7 @@ export function AdminGrowthPanel({
                           ? `${p.discount_value}% discount`
                           : `ETB ${p.discount_value} off`}{" "}
                       · {getStreamLabel(p.stream)} · {p.used_count}/{p.max_uses ?? "∞"} used
+                      {p.expires_at ? ` · ⏱ ${formatPromoTimeLeft(p.expires_at)}` : " · No expiry"}
                       {p.note ? ` · ${p.note}` : ""}
                     </small>
                   </div>

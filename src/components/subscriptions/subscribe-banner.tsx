@@ -26,6 +26,7 @@ export function SubscribeBanner({
     discountValue: number;
     trialDays: number;
     stream: AcademicStream;
+    expiresAt?: string | null;
   } | null>(null);
   const { t } = useLanguage();
 
@@ -138,10 +139,10 @@ export function SubscribeBanner({
           <small>
             {promo
               ? promo.kind === "free_trial"
-                ? `🎁 ${promo.trialDays} days FREE with code ${promo.code}`
+                ? `🎁 ${promo.trialDays} days FREE · ${promo.code}${promo.expiresAt ? ` · ends ${new Date(promo.expiresAt).toLocaleDateString()}` : ""}`
                 : promo.kind === "discount_percent"
-                  ? `🔥 ${promo.discountValue}% OFF with code ${promo.code}`
-                  : `🔥 ETB ${promo.discountValue} OFF with code ${promo.code}`
+                  ? `🔥 ${promo.discountValue}% OFF · ${promo.code}${promo.expiresAt ? ` · limited time` : ""}`
+                  : `🔥 ETB ${promo.discountValue} OFF · ${promo.code}${promo.expiresAt ? ` · limited time` : ""}`
               : t("All exams & answers in one plan.")}
           </small>
         </div>

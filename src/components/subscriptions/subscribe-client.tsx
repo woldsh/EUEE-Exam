@@ -54,8 +54,10 @@ export function SubscribeClient({
       stream: "natural-science" | "social-science" | "both";
       note: string | null;
       remainingUses: number | null;
+      expiresAt: string | null;
     }[]
   >([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [promoInput, setPromoInput] = useState(initialPromoCode ?? "");
   const [appliedPromo, setAppliedPromo] = useState<{
     code: string;
@@ -146,6 +148,27 @@ export function SubscribeClient({
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [refreshAccess]);
+
+  useEffect(() => {
+    const hasTimedPromo = availablePromos.some((p) => Boolean(p.expiresAt));
+    if (!hasTimedPromo) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [availablePromos]);
+
+  function formatCountdown(iso: string | null): string | null {
+    if (!iso) return null;
+    const diff = Date.parse(iso) - nowMs;
+    if (Number.isNaN(diff) || diff <= 0) return null;
+    const totalSec = Math.floor(diff / 1000);
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if (d > 0) return `${d}d ${h}h ${m}m left`;
+    if (h > 0) return `${h}h ${m}m ${s}s left`;
+    return `${m}m ${s}s left`;
+  }
 
   useEffect(() => {
     return () => {
@@ -517,13 +540,16 @@ export function SubscribeClient({
           {/* Active Promo Offer Banner (visible to students automatically!) */}
           {(() => {
             const matchingPromos = availablePromos.filter(
-              (p) => p.stream === "both" || p.stream === selectedStream,
+              (p) =>
+                (p.stream === "both" || p.stream === selectedStream) &&
+                (!p.expiresAt || Date.parse(p.expiresAt) > nowMs),
             );
             if (matchingPromos.length === 0) return null;
             return (
               <div className="sub-promo-signals" aria-label="Active promo offers">
                 {matchingPromos.map((p) => {
                   const isApplied = appliedPromo?.code === p.code;
+                  const countdown = formatCountdown(p.expiresAt);
                   const offerLabel =
                     p.kind === "free_trial"
                       ? `${p.trialDays} DAYS FREE`
@@ -548,6 +574,7 @@ export function SubscribeClient({
                         </strong>
                         <small>
                           {p.note ? `${p.note} · ` : ""}
+                          {countdown ? `⏱ ${countdown} · ` : ""}
                           {p.remainingUses !== null ? `${p.remainingUses} left · ` : ""}
                           {isApplied
                             ? p.kind === "free_trial"
