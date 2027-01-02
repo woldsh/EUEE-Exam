@@ -100,7 +100,13 @@ export async function POST(request: Request) {
     if (error.code === "23505") {
       return NextResponse.json({ error: `Code "${code}" already exists.` }, { status: 409 });
     }
-    return NextResponse.json({ error: "Could not create promo code." }, { status: 503 });
+    if (error.code === "PGRST205" || error.code === "42P01") {
+      return NextResponse.json(
+        { error: "Database migration 202701020001 is pending. Run npx supabase db push --remote=lmvuprljsiqpgkdvknad." },
+        { status: 503 },
+      );
+    }
+    return NextResponse.json({ error: error.message || "Could not create promo code." }, { status: 503 });
   }
 
   return NextResponse.json({ promoCode: data }, { status: 201, headers: { "Cache-Control": "no-store" } });

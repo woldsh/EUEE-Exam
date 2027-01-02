@@ -102,7 +102,13 @@ export async function POST(request: Request) {
     .single();
 
   if (created.error || !created.data) {
-    return NextResponse.json({ error: "Could not schedule mock exam." }, { status: 503 });
+    if (created.error?.code === "PGRST205" || created.error?.code === "42P01") {
+      return NextResponse.json(
+        { error: "Database migration 202701020001 is pending. Run npx supabase db push --remote=lmvuprljsiqpgkdvknad." },
+        { status: 503 },
+      );
+    }
+    return NextResponse.json({ error: created.error?.message || "Could not schedule mock exam." }, { status: 503 });
   }
 
   return NextResponse.json({ event: created.data }, { status: 201 });
